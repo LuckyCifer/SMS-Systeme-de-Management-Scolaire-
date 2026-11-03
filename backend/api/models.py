@@ -247,7 +247,15 @@ class Etablissement(models.Model):
     type_etab           = models.CharField(max_length=20, choices=TYPE_CHOICES, default='SUPERIEUR')
     statut              = models.CharField(max_length=20, choices=STATUT_CHOICES, default='PRIVE_LAIQUE')
     systeme             = models.CharField(max_length=15, choices=SYSTEME_CHOICES, default='FRANCOPHONE')
-    region              = models.CharField(max_length=20, choices=REGIONS, null=True, blank=True)
+    # Secondaire uniquement : section(s) d'enseignement de l'école, choisie(s) à sa création.
+    # Elle détermine les niveaux proposés pour ses classes (6ème… ou 1ère année… du technique).
+    SECTION_CHOICES = [
+        ('GENERAL',           'Enseignement général'),
+        ('TECHNIQUE',         'Enseignement technique'),
+        ('GENERAL_TECHNIQUE', 'Général et technique'),
+    ]
+    section             = models.CharField(max_length=20, choices=SECTION_CHOICES, null=True, blank=True)
+    region             = models.CharField(max_length=20, choices=REGIONS, null=True, blank=True)
     ville               = models.CharField(max_length=100, null=True, blank=True)
     adresse             = models.CharField(max_length=200, null=True, blank=True)
     telephone           = models.CharField(max_length=100, null=True, blank=True)
@@ -433,6 +441,12 @@ class Classe(models.Model):
     etablissement = models.ForeignKey(
         Etablissement, on_delete=models.CASCADE, null=True, blank=True,
         db_column='etablissement_id', related_name='+',
+    )
+    # Primaire : maître(sse) titulaire, qui tient toutes les matières de sa classe (droits
+    # d'accès dans mixins.py, report sur les cours dans ClasseSerializer).
+    titulaire = models.ForeignKey(
+        'Enseignant', on_delete=models.SET_NULL, null=True, blank=True,
+        db_column='titulaire', related_name='classes_titulaire',
     )
     class Meta:
         db_table = 'classe'
@@ -764,6 +778,15 @@ class Frais(models.Model):
     etablissement = models.ForeignKey(
         'Etablissement', on_delete=models.CASCADE, null=True, blank=True,
         db_column='etablissement_id', related_name='+',
+    )
+    # Frais propres à un niveau, ex. le tarif de réinscription (type_frais REINSCRIPTION,
+    # voir api/reinscription.py) : niveau national, ou niveau interne de l'école à défaut.
+    niveau_scolaire = models.ForeignKey(
+        'NiveauScolaire', on_delete=models.CASCADE, null=True, blank=True,
+        db_column='niveau_scolaire', related_name='+',
+    )
+    code_niveau = models.ForeignKey(
+        'Niveau', on_delete=models.CASCADE, null=True, blank=True, db_column='code_niveau', related_name='+',
     )
     class Meta:
         db_table = 'frais'

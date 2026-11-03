@@ -283,6 +283,12 @@ class DeductionNiveauSerieTest(TestCase):
             'Lower Sixth Science': ('LS_EN', 'SCIENCE'),
             'Upper Sixth Arts':    ('US_EN', 'ARTS'),
             'CM2 B':          ('CM2_FR', ''),
+            'SIL A':          ('CP1_FR', ''),     # CP1_FR = SIL, CP2_FR = CP (migration 0039)
+            'CP B':           ('CP2_FR', ''),
+            'Class 4 A':      ('G4_EN', ''),
+            'Petite Section A': ('PS_FR', ''),
+            'Grande Section A': ('GS_FR', ''),
+            'Nursery 2 A':    ('N2_EN', ''),
         }
         for libelle, attendu in cas.items():
             d = deduire_niveau_serie(libelle)
@@ -292,7 +298,8 @@ class DeductionNiveauSerieTest(TestCase):
         self.assertEqual(deduire_niveau_serie('Lower Sixth A')['remarque'], 'Série (Arts / Science) à compléter')
         self.assertEqual(deduire_niveau_serie('1ère Espagnol')['remarque'], 'Série à compléter')
         self.assertEqual(deduire_niveau_serie('3ème B')['remarque'], 'Troisième langue (série) à compléter')
-        self.assertIsNone(deduire_niveau_serie('Petite Section A')['niveau'])
+        self.assertIsNone(deduire_niveau_serie('Kindergarten A')['niveau'])
+        self.assertIn('Nursery', deduire_niveau_serie('Nursery A')['remarque'])
 
 
 class CreditsSuperieurTest(NotesTestBase):

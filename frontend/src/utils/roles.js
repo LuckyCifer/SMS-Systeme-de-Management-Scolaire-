@@ -35,7 +35,8 @@ export const ROLE_PERMISSIONS = {
   },
   SCOLARITE: {
     pages:   ['dashboard', 'students', 'classes', 'cours', 'inscription', 'evaluation', 'grades',
-              'absences', 'bulletins', 'importCsv', 'personnel', 'epreuves', 'coefficients', 'vieScolaire'],
+              'absences', 'bulletins', 'importCsv', 'personnel', 'epreuves', 'coefficients', 'vieScolaire',
+              'reinscription'],
     canEdit: true,
     canDelete: true,
     canCreate: true,

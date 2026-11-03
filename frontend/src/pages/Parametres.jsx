@@ -45,7 +45,7 @@ const TYPE_COLORS = {
 
 const EMPTY_ETAB = {
   code_etab: '', lib_etab: '', sigle: '', devise: '', type_etab: 'SUPERIEUR',
-  statut: 'PRIVE_LAIQUE', systeme: 'FRANCOPHONE',
+  section: '', statut: 'PRIVE_LAIQUE', systeme: 'FRANCOPHONE',
   region: '', ville: '', adresse: '',
   telephone: '', email: '', site_web: '',
   directeur: '', ministere_tutelle: '',
@@ -336,6 +336,7 @@ function EtabForm({ item, onCancel, onSaved }) {
     sigle:               item.sigle                || '',
     devise:              item.devise               || '',
     type_etab:           item.type_etab            || 'SUPERIEUR',
+    section:             item.section              || '',
     statut:              item.statut               || 'PRIVE_LAIQUE',
     systeme:             item.systeme              || 'FRANCOPHONE',
     region:              item.region               || '',
@@ -413,6 +414,7 @@ function EtabForm({ item, onCancel, onSaved }) {
       const payload = { ...f };
       if (!payload.date_creation) delete payload.date_creation;
       payload.statut_agrement = payload.statut_agrement || null;
+      payload.section = payload.section || null;
       payload.etablissement_tutelle = payload.etablissement_tutelle || null;
 
       let savedCode = item?.code_etab;
@@ -522,6 +524,18 @@ function EtabForm({ item, onCancel, onSaved }) {
             <FormField label={tp.statut}   name="statut"    type="select" value={f.statut}    onChange={ch} options={STATUT_OPTIONS} />
             <FormField label={tp.systeme}  name="systeme"   type="select" value={f.systeme}   onChange={ch} options={SYSTEME_OPTIONS} />
           </div>
+          {/* Secondaire : la section (général / technique) se choisit avec l'école ; elle
+              détermine les niveaux proposés pour ses classes. */}
+          {f.type_etab === 'SECONDAIRE' && (
+            <FormField label={`${tr('Section', 'Section')} *`} name="section" type="select" value={f.section || 'GENERAL'} onChange={ch}
+              options={[
+                { value: 'GENERAL',           label: tr('Enseignement général', 'General education') },
+                { value: 'TECHNIQUE',         label: tr('Enseignement technique', 'Technical education') },
+                { value: 'GENERAL_TECHNIQUE', label: tr('Général et technique', 'General and technical') },
+              ]}
+              help={tr('Détermine les niveaux proposés pour les classes (6ème… ou 1ère année du technique…).',
+                       'Determines the levels offered for classes (Form 1… or technical 1st year…).')} />
+          )}
 
           {/* Logo */}
           <div className="sms-form-group" style={{ marginTop: 6 }}>

@@ -190,3 +190,30 @@ def alertes(etablissement_id, code_annee=None, seuil_avertissement=10, seuil_con
     } for mle, h in concernes.items()]
     resultat.sort(key=lambda x: -x['heures_non_justifiees'])
     return {'annee': annee.pk if annee else None, 'eleves': resultat}
+
+
+def assiduite_eleve(mle_etudiant, debut=None, fin=None):
+    """
+    Assiduité d'un élève entre deux dates (bulletin) : demi-journées d'appel journalier
+    (jours d'ouverture de l'école pour lui), demi-journées d'absence, justifiées ou non, et
+    retards (appel journalier et appel par séance).
+    """
+    from .models import Absence, AppelLigne
+    appels = AppelLigne.objects.filter(mle_etudiant=mle_etudiant)
+    lignes = appels.exclude(statut='PRESENT')
+    absences = Absence.objects.filter(mle_etudiant=mle_etudiant, present=True, retard_minutes__gt=0)
+    if debut:
+        appels = appels.filter(appel__date__gte=debut)
+        lignes = lignes.filter(appel__date__gte=debut)
+        absences = absences.filter(code_seance__date_seance__gte=debut)
+    if fin:
+        appels = appels.filter(appel__date__lte=fin)
+        lignes = lignes.filter(appel__date__lte=fin)
+        absences = absences.filter(code_seance__date_seance__lte=fin)
+    absents = lignes.filter(statut='ABSENT')
+    return {
+        'demi_journees_appel': appels.count(),
+        'demi_journees_justifiees': absents.filter(justifiee=True).count(),
+        'demi_journees_non_justifiees': absents.filter(justifiee=False).count(),
+        'retards': lignes.filter(statut='RETARD').count() + absences.count(),
+    }

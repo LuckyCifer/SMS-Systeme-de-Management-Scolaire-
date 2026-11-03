@@ -240,7 +240,14 @@ function Form({ item, onClose, onSave, labels }) {
   };
 
   return (
-    <form onSubmit={e => { e.preventDefault(); if (!validateAll(f)) return; onSave({ ...f, utilisateur: f.utilisateur || null, _photoFile: photoFile }); }}>
+    <form onSubmit={e => {
+      e.preventDefault();
+      if (!validateAll(f)) return;
+      const d = { ...f, utilisateur: f.utilisateur || null, _photoFile: photoFile };
+      // Avant le bac, pas de filière dans la fiche : les valeurs déjà en base restent intactes.
+      if (!labels?.showFiliereEleve) { delete d.code_dep; delete d.code_sp; }
+      onSave(d);
+    }}>
       {/* Photo de profil — centré en haut du formulaire */}
       <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 20 }}>
         <PhotoProfil
@@ -250,8 +257,8 @@ function Form({ item, onClose, onSave, labels }) {
           label="Photo de profil"
         />
       </div>
-      {/* Filière + Spécialité */}
-      <div className="sms-form-row">
+      {/* Filière + Spécialité (supérieur) */}
+      {labels?.showFiliereEleve && <div className="sms-form-row">
         <SearchableSelect
           label={labels?.departementLabel || t.fields.departement} name="code_dep" value={f.code_dep} onChange={ch}
           options={departements.map(d => ({ value: d.code_dep, label: d.lib_dep }))}
@@ -261,7 +268,7 @@ function Form({ item, onClose, onSave, labels }) {
           options={filteredSp.map(s => ({ value: s.code_sp, label: s.lib_sp }))}
           disabled={!f.code_dep}
         />
-      </div>
+      </div>}
 
       {/* Infos principales */}
       <div className="sms-form-row">
@@ -400,11 +407,13 @@ export default function Students() {
     { accessor: 'region_or', label: t.fields.region, render: r => r.region_or || <span style={{ color:'var(--text-muted)' }}>—</span> },
     { accessor: 'nationalite', label: t.fields.nationalite, render: r => r.nationalite || <span style={{ color:'var(--text-muted)' }}>—</span> },
     { accessor: 'tel',          label: t.fields.tel },
+    ...(!labels.showFiliereEleve ? [] : [
     { key: 'dep',   label: labels.departementLabel, searchValue: r => r.lib_dep || '', render: r => r.lib_dep
         ? <span className="sms-badge badge-info" style={{ fontSize: 10 }}>{r.lib_dep}</span>
         : <span style={{ color: 'var(--text-muted)' }}>—</span>
     },
     { key: 'sp',    label: labels.specialiteLabel, render: r => r.lib_sp || '—' },
+    ]),
     { key: 'niv',   label: t.fields.niveau, searchValue: r => r.lib_niveau || '', render: r => r.lib_niveau
         ? <span className="sms-badge badge-secondary" style={{ fontSize: 10 }}>{r.lib_niveau}</span>
         : <span style={{ color: 'var(--text-muted)' }}>—</span>
@@ -501,6 +510,7 @@ export default function Students() {
           </select>
 
           {/* Filtres par catégorie */}
+          {labels.showFiliereEleve && <>
           <select className="sms-input" style={{ height: 34, minWidth: 160, fontSize: 12 }}
             value={depFilter} onChange={e => { setDepFilter(e.target.value); setPage(1); }}>
             <option value="">{labels.allDepsLabel}</option>
@@ -511,6 +521,7 @@ export default function Students() {
             <option value="">{t.common.allSp}</option>
             {filteredSp.map(s => <option key={s.code_sp} value={s.code_sp}>{s.lib_sp}</option>)}
           </select>
+          </>}
           <select className="sms-input" style={{ height: 34, minWidth: 140, fontSize: 12 }}
             value={niveauFilter} onChange={e => { setNiveauFilter(e.target.value); setPage(1); }}>
             <option value="">{t.common.allNiveaux}</option>

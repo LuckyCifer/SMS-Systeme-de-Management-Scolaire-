@@ -25,6 +25,10 @@ export const SERIES_PAR_NIVEAU = {
   '1AN_TECH': SERIES_TECH_CAP, '2AN_TECH': SERIES_TECH_CAP, '3AN_TECH': SERIES_TECH_CAP, '4AN_TECH': SERIES_TECH_CAP,
   '2NDE_TECH': SERIES_TECH_BAC, '1ERE_TECH': SERIES_TECH_BAC, 'TLE_TECH': SERIES_TECH_BAC,
 };
+// Section de l'école secondaire (Etablissement.section) : un lycée technique ne propose
+// que les niveaux du technique (code en _TECH), un lycée général que les autres.
+export const niveauDansSection = (code, section) =>
+  !section || section === 'GENERAL_TECHNIQUE' || (section === 'TECHNIQUE') === String(code).endsWith('_TECH');
 const LIBELLES_SERIE = {
   ALLEMAND: ['Allemand', 'German'], ESPAGNOL: ['Espagnol', 'Spanish'], LATIN: ['Latin', 'Latin'],
   CHINOIS: ['Chinois', 'Chinese'], A: ['Série A', 'Series A'], C: ['Série C', 'Series C'],

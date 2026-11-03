@@ -33,7 +33,7 @@ MOT_DE_PASSE = 'Demo2026!'
 
 ETABLISSEMENT = {
     'lib_etab': 'Lycée Technique Charles Atangana', 'sigle': 'LTCA',
-    'type_etab': 'SECONDAIRE', 'statut': 'PUBLIC', 'systeme': 'FRANCOPHONE',
+    'type_etab': 'SECONDAIRE', 'section': 'TECHNIQUE', 'statut': 'PUBLIC', 'systeme': 'FRANCOPHONE',
     'region': 'CENTRE', 'ville': 'Yaoundé', 'adresse': 'Arrondissement de Yaoundé 1er (Mfoundi)',
     'ministere_tutelle': 'Ministère des Enseignements Secondaires (MINESEC)',
     'directeur': 'Mme Bernadette Félicité Ebela',

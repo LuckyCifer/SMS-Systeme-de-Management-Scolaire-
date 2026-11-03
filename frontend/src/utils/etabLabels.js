@@ -40,12 +40,12 @@ export function etabLabels(typeEtab = 'SUPERIEUR', systeme = 'FRANCOPHONE', lang
   // ── Regroupements ─────────────────────────────────────────────────────────
   const departementLabel =
     isPrimaire   ? (isEN ? 'Level'      : 'Niveau')
-  : isSecondaire ? (isEN ? 'Series'     : 'Série / Section')
+  : isSecondaire ? (isEN ? 'Stream'     : 'Filière')
   :                (isEN ? 'Department' : 'Département');
 
   const allDepsLabel =
     isPrimaire   ? (isEN ? 'All levels'      : 'Tous les niveaux')
-  : isSecondaire ? (isEN ? 'All series'      : 'Toutes les séries')
+  : isSecondaire ? (isEN ? 'All streams'     : 'Toutes les filières')
   :                (isEN ? 'All departments' : 'Tous les départements');
 
   const specialiteLabel =
@@ -113,6 +113,9 @@ export function etabLabels(typeEtab = 'SUPERIEUR', systeme = 'FRANCOPHONE', lang
   const showFacultes    = isSuperieur;
   const showDepartements = isSuperieur || isSecondaire;
   const showCycles      = isSuperieur;
+  // Filière / spécialité dans la fiche élève : au supérieur seulement. Avant le bac, le
+  // niveau et la série de l'élève viennent de sa classe (la section, de l'école).
+  const showFiliereEleve = isSuperieur;
   const showStages      = isSuperieur;
   const showCartes      = isSuperieur || isSecondaire;
 
@@ -134,7 +137,7 @@ export function etabLabels(typeEtab = 'SUPERIEUR', systeme = 'FRANCOPHONE', lang
     studentsPageTitle, studentsPageSubtitle,
     classesPageTitle,  classesPageSubtitle,
     // Visibilité structures
-    showFacultes, showDepartements, showCycles,
+    showFacultes, showDepartements, showCycles, showFiliereEleve,
     showStages, showCartes,
     // Visibilité LMD
     showCredits, showGroupes, showSoutenances,

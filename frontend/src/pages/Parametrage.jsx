@@ -44,7 +44,7 @@ function FormFooter({ onClose, saving }) {
 // Reçoit FormComponent (composant React) + formProps (données supplémentaires)
 // ─────────────────────────────────────────────────────────────────────────────
 function RefSection({ title, icon, color = 'var(--green)', items = [], loading = false,
-  columns, FormComponent, formProps = {}, onAdd, onEdit, onDelete }) {
+  columns, FormComponent, formProps = {}, onAdd, onEdit, onDelete, lectureSeule = false }) {
   const { t, toast } = useApp();
   const [showForm, setShowForm] = useState(false);
   const [editItem, setEditItem] = useState(null);
@@ -85,9 +85,11 @@ function RefSection({ title, icon, color = 'var(--green)', items = [], loading =
           <span style={{ fontSize: 11, color: 'var(--text-muted)', background: 'var(--bg-hover)',
             borderRadius: 10, padding: '1px 8px' }}>{items.length}</span>
         </div>
-        <button className="sms-btn sms-btn-primary sms-btn-sm" onClick={openAdd} style={{ fontSize: 11 }}>
-          <i className="fas fa-plus" /> {t.common.add}
-        </button>
+        {!lectureSeule && (
+          <button className="sms-btn sms-btn-primary sms-btn-sm" onClick={openAdd} style={{ fontSize: 11 }}>
+            <i className="fas fa-plus" /> {t.common.add}
+          </button>
+        )}
       </div>
 
       {/* Table */}
@@ -113,11 +115,13 @@ function RefSection({ title, icon, color = 'var(--green)', items = [], loading =
                     {c.label}
                   </th>
                 ))}
-                <th style={{ width: 72, borderBottom: '1px solid var(--border)', background: 'var(--bg-card)',
-                  padding: '7px 14px', textAlign: 'left', fontSize: 10, fontWeight: 700,
-                  color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: .5 }}>
-                  Actions
-                </th>
+                {!lectureSeule && (
+                  <th style={{ width: 72, borderBottom: '1px solid var(--border)', background: 'var(--bg-card)',
+                    padding: '7px 14px', textAlign: 'left', fontSize: 10, fontWeight: 700,
+                    color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: .5 }}>
+                    Actions
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -130,16 +134,18 @@ function RefSection({ title, icon, color = 'var(--green)', items = [], loading =
                       {c.render ? c.render(row) : row[c.key] ?? '—'}
                     </td>
                   ))}
-                  <td style={{ padding: '6px 10px' }}>
-                    <div style={{ display: 'flex', gap: 3 }}>
-                      <button className="sms-btn-icon" onClick={() => openEdit(row)} title={t.common.edit}>
-                        <i className="fas fa-edit" />
-                      </button>
-                      <button className="sms-btn-icon danger" onClick={() => setDelItem(row)} title={t.common.delete}>
-                        <i className="fas fa-trash" />
-                      </button>
-                    </div>
-                  </td>
+                  {!lectureSeule && (
+                    <td style={{ padding: '6px 10px' }}>
+                      <div style={{ display: 'flex', gap: 3 }}>
+                        <button className="sms-btn-icon" onClick={() => openEdit(row)} title={t.common.edit}>
+                          <i className="fas fa-edit" />
+                        </button>
+                        <button className="sms-btn-icon danger" onClick={() => setDelItem(row)} title={t.common.delete}>
+                          <i className="fas fa-trash" />
+                        </button>
+                      </div>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -635,7 +641,8 @@ function CalendrierTab() {
   const [showConfirm, setShowConfirm] = useState(false);
   const [passingYear, setPassingYear] = useState(false);
 
-  const canDoPassage  = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN';
+  // Les années sont communes à toutes les écoles : seul le SUPER_ADMIN les gère.
+  const canDoPassage  = user?.role === 'SUPER_ADMIN';
   const anneeEnCours  = (annees || []).find(a => a.statut === 'EN COURS');
 
   const handlePassageAnnee = async () => {
@@ -656,7 +663,7 @@ function CalendrierTab() {
 
   return (
     <div>
-      {/* ── Bandeau Passage d'année (ADMIN / SUPER_ADMIN uniquement) ─────────── */}
+      {/* ── Bandeau Passage d'année (SUPER_ADMIN uniquement) ─────────────────── */}
       {canDoPassage && (
         <div style={{
           background: 'var(--bg-card)', border: '1px solid var(--border)',
@@ -734,7 +741,7 @@ function CalendrierTab() {
       )}
 
       <RefSection title={t.pages.parametrage.sections.annees} icon="fas fa-calendar-alt" color="#4caf50"
-        items={annees || []} FormComponent={AnneeForm}
+        items={annees || []} FormComponent={AnneeForm} lectureSeule={!canDoPassage}
         columns={[
           { label: t.common.colCode,   render: r => <strong style={{ color: '#4caf50' }}>{r.code_annee}</strong> },
           { label: t.common.colLabel,  render: r => r.lib_annee || '—' },
@@ -748,15 +755,18 @@ function CalendrierTab() {
         onEdit={async d => { await uA(d); reA(); }}
         onDelete={async d => { await dA(d); reA(); }}
       />
-      {/* Secondaire : 6 séquences (2 par trimestre) ; la moyenne d'un trimestre est la
-          moyenne de ses séquences (backend api/notes.py). */}
-      {typeEtab === 'SECONDAIRE' && (
+      {/* Secondaire : 6 séquences (2 par trimestre) ; primaire : les mois d'octobre à juin
+          (carnet mensuel). La moyenne d'un trimestre est celle de ses sous-périodes (api/notes.py). */}
+      {(typeEtab === 'SECONDAIRE' || typeEtab === 'PRIMAIRE') && (
         <div className="sms-card" style={{ padding: '12px 16px', marginBottom: 12, display: 'flex',
           gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
           <i className="fas fa-layer-group" style={{ color: '#42a5f5' }}></i>
           <span style={{ fontSize: 13, flex: '1 1 260px' }}>
-            {tr("Créer automatiquement les 6 séquences (2 par trimestre) d'une année scolaire. Les trimestres qui ont déjà des séquences ne sont pas modifiés.",
-                'Automatically create the 6 sequences (2 per term) of a school year. Terms that already have sequences are left unchanged.')}
+            {typeEtab === 'PRIMAIRE'
+              ? tr("Créer automatiquement les mois (octobre à juin) des trimestres d'une année scolaire : le carnet de notes du primaire est mensuel. Les trimestres qui ont déjà des mois ne sont pas modifiés.",
+                   'Automatically create the months (October to June) of the terms of a school year: the primary report book is monthly. Terms that already have months are left unchanged.')
+              : tr("Créer automatiquement les 6 séquences (2 par trimestre) d'une année scolaire. Les trimestres qui ont déjà des séquences ne sont pas modifiés.",
+                   'Automatically create the 6 sequences (2 per term) of a school year. Terms that already have sequences are left unchanged.')}
           </span>
           <select className="sms-input" style={{ height: 34, width: 'auto', minWidth: 140, fontSize: 12 }}
             value={anneeSeq} onChange={e => setAnneeSeq(e.target.value)}>
@@ -767,13 +777,16 @@ function CalendrierTab() {
             onClick={async () => {
               setGenSeq(true);
               try {
-                const { data } = await periodeService.genererSequences(anneeSeq);
-                toast.success(tr(`${data.creees} séquence(s) créée(s)`, `${data.creees} sequence(s) created`));
+                const primaire = typeEtab === 'PRIMAIRE';
+                const { data } = await (primaire ? periodeService.genererMois(anneeSeq) : periodeService.genererSequences(anneeSeq));
+                toast.success(primaire ? tr(`${data.creees} mois créé(s)`, `${data.creees} month(s) created`)
+                                       : tr(`${data.creees} séquence(s) créée(s)`, `${data.creees} sequence(s) created`));
                 reP();
               } catch { toast.error(t.errors.saving); }
               finally { setGenSeq(false); }
             }}>
-            <i className="fas fa-magic"></i> {tr('Générer les séquences', 'Generate sequences')}
+            <i className="fas fa-magic"></i> {typeEtab === 'PRIMAIRE' ? tr('Générer les mois', 'Generate months')
+                                                                      : tr('Générer les séquences', 'Generate sequences')}
           </button>
         </div>
       )}

@@ -390,6 +390,246 @@ const generateBulletinSecondaire = async (etudiant, resultat, etabData, ctx) => 
   return result;
 };
 
+// ── Bulletin du primaire : carnet de notes mensuel ───────────────────────────
+// Reprend le carnet réel des écoles primaires (modèle du Groupe Scolaire Bilingue Dorcas,
+// français et anglais), en paysage sur deux pages :
+//   - page de gauche : une colonne par mois (octobre → juin), une ligne par matière avec son
+//     maximum (« Sur » = coefficient × 10) et la note ramenée sur ce maximum, puis total,
+//     moyenne mensuelle sur 20, rang, et la moyenne de chaque trimestre (carnet francophone)
+//     ou la moyenne de la classe, les demi-journées d'ouverture et les absences (anglophone) ;
+//   - page de droite : appréciation A / ECA / NA de chaque mois avec visas du directeur et des
+//     parents, décision du conseil des maîtres, groupe, appréciation générale.
+// Le carnet se remplit jusqu'à la période demandée (mois, trimestre ou année). Tous les
+// chiffres viennent de /api/evaluations/moyennes/ (api/notes.py) : la note sur le maximum
+// n'est que la moyenne sur 20 changée d'échelle (moyenne × maximum / 20).
+const APPRECIATIONS_PRIMAIRE = {
+  A:   { fr: 'Acquis',                 en: 'Acquired' },
+  ECA: { fr: "En cours d'acquisition", en: 'Acquiring' },
+  NA:  { fr: 'Non acquis',             en: 'Not acquired' },
+};
+// Ordre des matières du carnet (voir grille_primaire) ; les autres suivent, par coefficient.
+const ORDRE_CARNET = ['PRF_ORT', 'PRF_QUE', 'PRF_PEC', 'PRF_MAT', 'PRF_HG', 'PRF_SCI', 'PRF_DES', 'PRF_CHA', 'PRF_ACT',
+  'PRF_INF', 'PRE_COM', 'PRE_MAT', 'PRE_ENG', 'PRE_HIC', 'PRE_PHO', 'PRE_ENV', 'PRE_GEO', 'PRE_HEA', 'PRE_GEN',
+  'PRE_HOM', 'PRE_MOR', 'PRE_WRI', 'PRE_ART', 'PRE_MUS', 'PRE_DRA'];
+// Abréviations des mois en tête de colonne : [français, anglais].
+const MOIS_COURTS = { Octobre: ['Oct.', 'Oct.'], Novembre: ['Nov.', 'Nov.'], Décembre: ['Déc.', 'Dec.'], Janvier: ['Janv.', 'Jan.'],
+  Février: ['Févr.', 'Feb.'], Mars: ['Mars', 'March'], Avril: ['Avril', 'April'], Mai: ['Mai', 'May'], Juin: ['Juin', 'June'] };
+const MOIS_EN = { Janvier: 'January', Février: 'February', Mars: 'March', Avril: 'April', Mai: 'May', Juin: 'June',
+  Juillet: 'July', Août: 'August', Septembre: 'September', Octobre: 'October', Novembre: 'November', Décembre: 'December' };
+// Groupe du carnet d'après l'appréciation de la moyenne annuelle (notes.appreciation_bulletin).
+const GROUPES_CARNET = [
+  { fr: 'Très bien', en: 'Very good', de: ['Excellent', 'Très bien'] }, { fr: 'Passable', en: 'Fair', de: ['Passable'] },
+  { fr: 'Bien', en: 'Good', de: ['Bien'] }, { fr: 'Insuffisant', en: 'Insufficient', de: ['Insuffisant'] },
+  { fr: 'Assez bien', en: 'Fairly good', de: ['Assez bien'] }, { fr: 'Faible', en: 'Weak', de: ['Faible', 'Très faible'] },
+];
+
+const generateBulletinPrimaire = async (etudiant, resultat, etabData, ctx) => {
+  const { default: api } = await import('./api');
+  const liste = r => r.data?.results ?? r.data ?? [];
+  const mle = etudiant?.mle_etudiant || resultat?.mle_etudiant;
+  const jour = d => String(d || '').slice(0, 10);
+
+  // ── Périodes : mois de l'année (sous-périodes des trimestres du primaire) ──
+  const [periodes, classe, cours, inscriptions] = await Promise.all([
+    api.get('/api/periodes/', { params: { page_size: 500 } }).then(liste).catch(() => []),
+    api.get(`/api/classes/${ctx.code_classe}/`).then(r => r.data).catch(() => ({})),
+    api.get('/api/cours/', { params: { code_classe: ctx.code_classe, page_size: 500 } }).then(liste).catch(() => []),
+    api.get(`/api/etudiants/${mle}/inscriptions/`).then(liste).catch(() => []),
+  ]);
+  const periode = ctx.code_periode ? periodes.find(p => String(p.code_periode) === String(ctx.code_periode)) : null;
+  const codeAnnee = ctx.code_annee || periode?.code_annee
+    || periodes.find(p => String(p.code_periode) === String(periode?.periode_parent))?.code_annee || '';
+  const parDate = (a, b) => jour(a.date_debut).localeCompare(jour(b.date_debut));
+  const trimestres = periodes.filter(p => p.code_annee === codeAnnee && !p.periode_parent && p.type_etab === 'PRIMAIRE'
+                                          && p.type_periode !== 'EXAMENS_OFFICIELS').sort(parDate);
+  const idsTrim = new Set(trimestres.map(t => String(t.code_periode)));
+  const mois = periodes.filter(p => idsTrim.has(String(p.periode_parent))).sort(parDate);
+  // Le carnet est rempli jusqu'à la fin de la période demandée (toute l'année au bilan annuel).
+  const limite = ctx.code_annee ? '9999' : jour(periode?.date_fin) || '9999';
+  const rempli = p => jour(p.date_debut) <= limite;
+
+  const moyennes = (params) => api.get('/api/evaluations/moyennes/', { params: { code_classe: ctx.code_classe, mle_etudiant: mle, ...params } })
+    .then(r => r.data?.[0] || null).catch(() => null);
+  const [resMois, resTrim, assiduites] = await Promise.all([
+    Promise.all(mois.map(m => rempli(m) ? moyennes({ code_periode: m.code_periode }) : null)),
+    Promise.all(trimestres.map(t => jour(t.date_fin) <= limite ? moyennes({ code_periode: t.code_periode }) : null)),
+    Promise.all(mois.map(m => rempli(m)
+      ? api.get(`/api/etudiants/${mle}/assiduite/`, { params: { debut: jour(m.date_debut), fin: jour(m.date_fin) } })
+          .then(r => r.data).catch(() => null)
+      : null)),
+  ]);
+  const annuel = ctx.code_annee ? resultat : null;
+  const coefsGrille = (codeAnnee && classe?.niveau_scolaire)
+    ? await api.get('/api/coefficients/', { params: { code_annee: codeAnnee, niveau_scolaire: classe.niveau_scolaire,
+        serie: '', page_size: 500 } })
+      .then(r => Object.fromEntries(liste(r).map(c => [c.code_matiere?.code_matiere || c.code_matiere, c.coef]))).catch(() => ({}))
+    : {};
+  const decision = ctx.code_annee
+    ? await api.get('/api/decisions/', { params: { mle_etudiant: mle, code_annee: ctx.code_annee } }).then(r => liste(r)[0]).catch(() => null)
+    : null;
+  // Classe de l'année suivante (« Admis(e) au … ») : celle de l'inscription suivante.
+  const anneeDe = i => i.code_annee?.code_annee || i.code_annee;
+  const suivante = inscriptions.filter(i => anneeDe(i) > codeAnnee).sort((a, b) => anneeDe(a).localeCompare(anneeDe(b)))[0];
+
+  // ── Langue : celle de la classe (anglophone = carnet anglais) ──
+  const anglo = classe?.systeme === 'ANGLOPHONE' || (!classe?.systeme && etabData?.systeme === 'ANGLOPHONE');
+  const L = (fr, en) => (anglo ? en : fr);
+  const nombre = v => (v === null || v === undefined || v === '') ? '' : String(Math.round(Number(v) * 100) / 100).replace('.', anglo ? '.' : ',');
+  const fmt = v => (v === null || v === undefined || v === '') ? '' : Number(v).toFixed(2).replace('.', anglo ? '.' : ',');
+  const rangTxt = r => r ? `${r}${anglo ? ({ 1: 'st', 2: 'nd', 3: 'rd' }[r % 10] && ![11, 12, 13].includes(r % 100) ? { 1: 'st', 2: 'nd', 3: 'rd' }[r % 10] : 'th') : (r === 1 ? 'er' : 'e')}` : '';
+  const appreciation = code => code && APPRECIATIONS_PRIMAIRE[code] ? (anglo ? APPRECIATIONS_PRIMAIRE[code].en : code) : '';
+  const annee = codeAnnee.replace('-', '/');
+
+  // ── Matières : programme de la classe (cours) et matières notées ──
+  const vues = new Map();
+  [...(annuel?.matieres || []), ...resMois.flatMap(r => r?.matieres || [])].forEach(m => {
+    if (!vues.has(m.code_matiere)) vues.set(m.code_matiere, { code: m.code_matiere, lib: m.lib_matiere, poids: m.poids });
+  });
+  cours.filter(c => !codeAnnee || c.code_annee === codeAnnee).forEach(c => {
+    const code = c.code_matiere?.code_matiere || c.code_matiere;
+    if (!vues.has(code)) vues.set(code, { code, lib: c.lib_matiere || code, poids: null });
+  });
+  const rangCarnet = code => { const i = ORDRE_CARNET.indexOf(code); return i < 0 ? 999 : i; };
+  const matieres = [...vues.values()].map(m => ({ ...m, poids: m.poids ?? coefsGrille[m.code] ?? null }))
+    .sort((a, b) => rangCarnet(a.code) - rangCarnet(b.code) || (b.poids || 0) - (a.poids || 0) || a.lib.localeCompare(b.lib));
+  const sur = m => (m.poids ? m.poids * 10 : null);
+  const surNote = (moy, m) => (moy === null || moy === undefined || !m.poids ? '' : nombre(moy * sur(m) / 20));
+  const noteDe = (res, code) => res?.matieres?.find(x => x.code_matiere === code)?.moyenne;
+  const totalSur = matieres.reduce((s, m) => s + (sur(m) || 0), 0);
+  // Total sur le maximum : total des points (moyenne × coef) ramené au barème « coef × 10 ».
+  // Mois incomplet (matières pas encore notées) : total sur le maximum des matières notées.
+  const totalDe = res => {
+    if (res?.total_points === undefined || res?.total_points === null) return '';
+    const max = (res.total_poids || 0) * 10;
+    return nombre(res.total_points / 2) + (max && max !== totalSur ? `<span style="font-weight:400;font-size:7.5px;">/${max}</span>` : '');
+  };
+
+  // ── Page de gauche : notes mensuelles ──
+  const th = 'border:1px solid #333;padding:3px 2px;font-size:8.5px;text-align:center;background:#eef2f7;';
+  const td = 'border:1px solid #333;padding:2px 2px;font-size:9px;text-align:center;height:15px;';
+  const tdLib = `${td}text-align:left;padding-left:4px;`;
+  const nomMois = m => L(m.lib_periode, MOIS_EN[m.lib_periode] || m.lib_periode);
+  const cellulesMois = f => mois.map((m, i) => `<td style="${td}">${rempli(m) ? f(i) : ''}</td>`).join('');
+  const ligne = (lib, surTxt, f, annuelTxt, gras) => `<tr style="${gras ? 'font-weight:700;' : ''}">
+      <td style="${tdLib}">${lib}</td><td style="${td}">${surTxt ?? ''}</td>${cellulesMois(f)}<td style="${td}">${annuelTxt ?? ''}</td></tr>`;
+  let lignes = matieres.map(m => ligne(m.lib, sur(m), i => surNote(noteDe(resMois[i], m.code), m),
+    annuel ? surNote(noteDe(annuel, m.code), m) : '')).join('');
+  lignes += ligne(L('TOTAL', 'TOTAL'), totalSur || '', i => totalDe(resMois[i]), totalDe(annuel), true);
+  lignes += ligne(L('Moyenne mensuelle', 'AVERAGE'), 20, i => fmt(resMois[i]?.moyenne_generale), fmt(annuel?.moyenne_generale), true);
+  if (anglo) lignes += ligne('CLASS AVERAGE', '', i => fmt(resMois[i]?.moyenne_classe), fmt(annuel?.moyenne_classe));
+  lignes += ligne(L('Rang de mérite', 'POSITION'), resMois.find(Boolean)?.effectif || annuel?.effectif || '',
+    i => rangTxt(resMois[i]?.rang), rangTxt(annuel?.rang));
+  if (anglo) {
+    lignes += ligne("N° OF TIMES SCHOOL OPENS", '', i => assiduites[i]?.demi_journees_appel ?? '', '');
+    lignes += ligne('ABSENCES', '', i => {
+      const a = assiduites[i];
+      return a ? (a.demi_journees_justifiees || 0) + (a.demi_journees_non_justifiees || 0) : '';
+    }, '');
+  } else {
+    lignes += ligne("Tableau d'honneur", '', () => '', '');
+    // Moyenne de chaque trimestre, sous ses trois mois.
+    const cellulesTrim = trimestres.map((t, ti) => {
+      const n = mois.filter(m => String(m.periode_parent) === String(t.code_periode)).length;
+      return n ? `<td colspan="${n}" style="${td}font-weight:700;">${fmt(resTrim[ti]?.moyenne_generale)}</td>` : '';
+    }).join('');
+    lignes += `<tr><td style="${tdLib}">Moyenne trimestrielle</td><td style="${td}"></td>${cellulesTrim}
+      <td style="${td}font-weight:700;">${fmt(annuel?.moyenne_generale)}</td></tr>`;
+  }
+  const enteteGauche = `
+    <div style="font-size:11px;line-height:1.9;margin-bottom:6px;">
+      <div style="font-size:13px;font-weight:700;">${L('ANNÉE SCOLAIRE', 'SCHOOL YEAR')} ${annee}</div>
+      <div>${L('Classe', 'Class')} : <b>${classe?.lib_classe || etudiant?.lib_classe || ''}</b></div>
+      ${anglo ? '' : `<div>Institut : <b>${etabData?.sigle || etabData?.lib_etab || ''}</b></div>`}
+      <div>${L('M.', 'Class Teacher')} : <b>${classe?.nom_titulaire || ''}</b>
+        &nbsp; ${L("Nom de l'élève", 'Name of Pupil')} : <b>${(etudiant?.nom || '').toUpperCase()} ${etudiant?.prenom || ''}</b></div>
+    </div>`;
+  const pageGauche = `
+    <div style="width:55%;padding-right:14px;border-right:1px dashed #999;">
+      ${enteteGauche}
+      <table style="width:100%;border-collapse:collapse;">
+        <thead><tr>
+          <th style="${th}text-align:left;width:150px;">${L("MATIÈRES D'ÉDUCATION ET D'ENSEIGNEMENT", 'SUBJECTS')}</th>
+          <th style="${th}width:24px;">${L('Sur', 'Max')}</th>
+          ${mois.map(m => `<th style="${th}">${(MOIS_COURTS[m.lib_periode] || [m.lib_periode, nomMois(m)])[anglo ? 1 : 0]}</th>`).join('')}
+          <th style="${th}">${L('Moy. annuelle', 'Annual')}</th>
+        </tr></thead>
+        <tbody>${lignes}</tbody>
+      </table>
+    </div>`;
+
+  // ── Page de droite : appréciations mensuelles et décision ──
+  const logo = etabData?.logo ? await fetchPhotoBase64(etabData.logo) : null;
+  const res = decision?.resultat;
+  const groupe = GROUPES_CARNET.find(g => g.de.includes(annuel?.appreciation_travail));
+  const case_ = coche => `<span style="display:inline-block;width:9px;height:9px;border:1px solid #333;margin-right:4px;vertical-align:middle;text-align:center;line-height:8px;font-size:8px;">${coche ? '✔' : ''}</span>`;
+  const appreciationsMois = `
+    <table style="width:100%;border-collapse:collapse;margin-top:6px;">
+      <thead><tr>
+        <th style="${th}">${L('MOIS', 'MONTH')}</th><th style="${th}">${L("APPRÉCIATIONS DE L'INSTITUT", 'TEACHER REMARKS')}</th>
+        <th style="${th}">${L('VISA DU DIRECTEUR', 'HEAD TEACHER')}</th><th style="${th}">${L('VISA DES PARENTS', 'PARENTS')}</th>
+      </tr></thead>
+      <tbody>${mois.map((m, i) => `<tr>
+        <td style="${td}text-align:left;padding-left:5px;height:19px;">${nomMois(m)}</td>
+        <td style="${td}font-weight:700;font-size:10px;">${rempli(m) ? appreciation(resMois[i]?.appreciation_generale) : ''}</td>
+        <td style="${td}"></td><td style="${td}"></td></tr>`).join('')}</tbody>
+    </table>`;
+  const ligneDecision = (lib, valeur) => `<div style="margin:3px 0;">${lib} <span style="display:inline-block;min-width:90px;border-bottom:1px dotted #555;font-weight:700;">${valeur || ''}</span></div>`;
+  const decisionBloc = `
+    <div style="margin-top:8px;border:1px solid #333;">
+      <div style="text-align:center;font-weight:700;font-size:11px;padding:4px;border-bottom:1px solid #333;">
+        ${L('DÉCISION DU CONSEIL DES MAÎTRES', 'DISCIPLINARY COUNCIL')}</div>
+      <div style="display:flex;font-size:9.5px;">
+        <div style="flex:1.4;padding:5px 7px;border-right:1px solid #333;">
+          ${ligneDecision(L('ADMIS(E) AU', 'PROMOTED TO'), res === 'ADMIS' ? (suivante?.lib_classe || '') : '')}
+          ${ligneDecision(L('REDOUBLE LE', 'NOT PROMOTED'), res === 'REDOUBLE' ? (classe?.lib_classe || '') : '')}
+          ${ligneDecision(L('EXCLU(E) POUR', 'DISMISSED FOR'), res === 'EXCLU' ? (decision?.observations || '') : '')}
+          ${anglo ? '' : `<div style="text-align:center;font-weight:700;margin:5px 0 2px;">GROUPE</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:1px 8px;">
+            ${GROUPES_CARNET.map(g => `<div>${case_(g === groupe)}${g.fr}</div>`).join('')}</div>
+          ${ligneDecision('RÉSULTAT', res === 'ADMIS' ? 'Admis(e)' : res === 'REDOUBLE' ? 'Redouble' : res === 'EXCLU' ? 'Exclu(e)' : '')}`}
+          ${anglo ? `<div style="margin-top:14px;">the class Teacher</div><div style="height:26px;"></div>` : ''}
+        </div>
+        <div style="flex:1;padding:5px 7px;text-align:center;">
+          <div style="font-weight:700;">${L('APPRÉCIATION GÉNÉRALE', 'GENERAL REMARKS')}</div>
+          <div style="font-size:13px;font-weight:700;margin:6px 0;">${appreciation(annuel?.appreciation_generale)}</div>
+          <div style="margin-top:8px;">${L(`${(etabData?.ville || '').toUpperCase()}, le`, `${(etabData?.ville || '').toUpperCase()}, THE`)}
+            ${new Date().toLocaleDateString(anglo ? 'en-GB' : 'fr-FR')}</div>
+          <div style="font-weight:700;">${L('Le Directeur / La Directrice', 'The Head Teacher')}</div>
+          <div style="height:34px;"></div>
+          <div style="font-size:8.5px;">${etabData?.directeur || ''}</div>
+        </div>
+      </div>
+    </div>`;
+  const pageDroite = `
+    <div style="width:45%;padding-left:14px;">
+      <div style="display:flex;align-items:center;gap:8px;">
+        ${logo ? `<img src="${logo}" style="height:46px;max-width:60px;object-fit:contain;"/>` : ''}
+        <div style="flex:1;">
+          <div style="font-size:11px;font-weight:800;color:#1F3864;text-transform:uppercase;">${etabData?.lib_etab || ''}</div>
+          ${etabData?.devise ? `<div style="font-size:8px;font-style:italic;color:#1F3864;">${etabData.devise}</div>` : ''}
+          <div style="font-size:9px;letter-spacing:1px;">${L('CARNET DE NOTES', 'REPORT BOOK')}</div>
+        </div>
+        <div style="font-size:10px;">Division : <b>${(classe?.lib_classe || '').match(/\s([A-Z])$/)?.[1] || ''}</b></div>
+      </div>
+      <div style="font-size:15px;font-weight:700;margin:6px 0 2px;border-bottom:1px dotted #555;">
+        ${(etudiant?.nom || '').toUpperCase()} ${etudiant?.prenom || ''}</div>
+      ${appreciationsMois}
+      ${decisionBloc}
+    </div>`;
+
+  const html = `
+    <div style="font-family:Arial,sans-serif;color:#111;background:#fff;width:1120px;padding:16px 18px;display:flex;">
+      ${pageGauche}${pageDroite}
+    </div>`;
+
+  const el = document.createElement('div');
+  el.innerHTML = html;
+  document.body.appendChild(el);
+  const result = await exportSinglePage(el, `bulletin_${mle || 'eleve'}.pdf`, { scale: 1.6, widthMm: 297 });
+  document.body.removeChild(el);
+  return result;
+};
+
 // ── Bulletin de notes ─────────────────────────────────────────────────────────
 // `resultat` : ligne de l'élève renvoyée par /api/evaluations/moyennes/ (api/notes.py) —
 // moyennes par matière, poids (coefficient ou crédits), moyenne générale, rang, effectif,
@@ -403,6 +643,9 @@ export const generateBulletin = async (etudiant, resultat, periode, etab, contex
   const etabData   = etab || getEtabFromStorage();
   if (etabData?.type_etab === 'SECONDAIRE' && contexte?.code_classe) {
     return generateBulletinSecondaire(etudiant, resultat, etabData, contexte);
+  }
+  if (etabData?.type_etab === 'PRIMAIRE' && contexte?.code_classe) {
+    return generateBulletinPrimaire(etudiant, resultat, etabData, contexte);
   }
   const logoBase64 = etabData?.logo ? await fetchPhotoBase64(etabData.logo) : null;
 

@@ -16,6 +16,7 @@ export default function Breadcrumb() {
     '/classes':      { label: t.nav.classes,      icon: 'fas fa-door-open' },
     '/cours':        { label: t.nav.courses,      icon: 'fas fa-book-open' },
     '/inscription':  { label: t.nav.inscriptions, icon: 'fas fa-file-signature' },
+    '/reinscription': { label: t.nav.reinscription, icon: 'fas fa-user-graduate' },
     '/evaluation':   { label: t.nav.evaluations,  icon: 'fas fa-clipboard-check' },
     '/grades':       { label: t.nav.grades,       icon: 'fas fa-star-half-alt' },
     '/payments':     { label: t.nav.payments,     icon: 'fas fa-credit-card' },

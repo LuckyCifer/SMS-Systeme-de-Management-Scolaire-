@@ -29,9 +29,14 @@ _NIVEAUX = [
     (r'\bform\s*([1-4])\b',                     'F{0}_EN', None),
     (r'\b(lower\s*sixth|l6|ls)\b',              'LS_EN',   None),
     (r'\b(upper\s*sixth|u6|us)\b',              'US_EN',   None),
-    (r'\b(sil)\b',                              'CP1_FR',  'SIL rattachée à CP1 : à vérifier'),
+    # Maternelle, puis primaire (codes CP1_FR = SIL et CP2_FR = CP, voir migration 0039).
+    (r'\bpetite\s+section\b',                   'PS_FR',   None),
+    (r'\bmoyenne\s+section\b',                  'MS_FR',   None),
+    (r'\bgrande\s+section\b',                   'GS_FR',   None),
+    (r'\bnursery\s*([12])\b',                   'N{0}_EN', None),
+    (r'\b(sil)\b',                              'CP1_FR',  None),
     (r'\bcp\s*([12])\b',                        'CP{0}_FR', None),
-    (r'\bcp\b',                                 'CP2_FR',  'CP rattaché à CP2 : à vérifier'),
+    (r'\bcp\b',                                 'CP2_FR',  None),
     (r'\bce\s*([12])\b',                        'CE{0}_FR', None),
     (r'\bcm\s*([12])\b',                        'CM{0}_FR', None),
     (r'\b(class|grade)\s*([1-6])\b',            'G{1}_EN', None),
@@ -64,6 +69,8 @@ def deduire_niveau_serie(lib_classe):
     if niveau is None:
         if re.search(r'\bform\s*5\b', texte):
             return {'niveau': None, 'serie': '', 'remarque': 'Form 5 absent du référentiel des niveaux'}
+        if re.search(r'\b(nursery|kindergarten|pre-?school)\b', texte):
+            return {'niveau': None, 'serie': '', 'remarque': 'Maternelle anglophone : préciser Nursery 1 ou Nursery 2'}
         return {'niveau': None, 'serie': '', 'remarque': 'Niveau non reconnu'}
 
     serie = ''

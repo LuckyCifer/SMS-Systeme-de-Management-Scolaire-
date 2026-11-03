@@ -105,6 +105,15 @@ class EtablissementSerializer(serializers.ModelSerializer):
         model  = Etablissement
         fields = '__all__'
 
+    def validate(self, attrs):
+        # La section (général / technique) n'existe qu'au secondaire ; par défaut : général.
+        type_etab = attrs.get('type_etab', getattr(self.instance, 'type_etab', None))
+        if type_etab != 'SECONDAIRE':
+            attrs['section'] = None
+        elif not attrs.get('section', getattr(self.instance, 'section', None)):
+            attrs['section'] = 'GENERAL'
+        return attrs
+
 # NEW: Faculte
 class FaculteSerializer(serializers.ModelSerializer):
     lib_etab = serializers.CharField(source='code_etab.lib_etab', read_only=True)
@@ -146,9 +155,37 @@ class ClasseSerializer(serializers.ModelSerializer):
     lib_niv_scolaire = serializers.CharField(source='niveau_scolaire.lib_niveau', read_only=True)
     code_cycle       = serializers.CharField(source='code_niveau.code_cycle_id',  read_only=True, default=None)
     lib_cycle        = serializers.CharField(source='code_niveau.code_cycle.lib_cycle', read_only=True, default=None)
+    nom_titulaire    = serializers.SerializerMethodField()
     class Meta:
         model = Classe
         fields = '__all__'
+
+    def get_nom_titulaire(self, obj):
+        t = obj.titulaire
+        return f"{t.nom_ens} {t.prenom_ens or ''}".strip() if t else None
+
+    def validate(self, data):
+        # Le maître titulaire n'existe qu'au primaire, et vient de l'école de la classe.
+        from .mixins import trusted_etablissement_header, type_etab_courant
+        request = self.context['request']
+        titulaire = data.get('titulaire')
+        if type_etab_courant(request) != 'PRIMAIRE':
+            data['titulaire'] = None
+        elif titulaire and titulaire.etablissement_id != trusted_etablissement_header(request):
+            raise serializers.ValidationError({'titulaire': "Cet enseignant n'appartient pas à l'établissement."})
+        return data
+
+    def update(self, instance, validated_data):
+        # Changement de titulaire : il reprend les cours de la classe sans enseignant ou tenus
+        # par l'ancien titulaire (années non clôturées) ; un spécialiste garde les siens.
+        from django.db.models import Q
+        ancien = instance.titulaire_id
+        classe = super().update(instance, validated_data)
+        if classe.titulaire_id != ancien:
+            repris = Q(mle_ens__isnull=True) | Q(mle_ens_id=ancien) if ancien else Q(mle_ens__isnull=True)
+            (Cours.objects.filter(code_classe=classe).exclude(code_annee__statut='CLOTUREE')
+             .filter(repris).update(mle_ens=classe.titulaire))
+        return classe
 
 class MentionClasseSerializer(serializers.ModelSerializer):
     lib_mention = serializers.CharField(source='code_mention.lib_mention', read_only=True)
@@ -512,6 +549,10 @@ class PaiementSerializer(serializers.ModelSerializer):
         return None
 
     def get_mt_total(self, obj):
+        # Inscription : montant figé sur l'inscription (le tarif peut changer d'une année à l'autre).
+        insc = self._get_inscription(obj)
+        if obj.type_paiement == 'INSCRIPTION' and insc and insc.mt_inscription:
+            return insc.mt_inscription
         p = self._get_pension(obj)
         if p:
             return p.mt_inscription if obj.type_paiement == 'INSCRIPTION' else p.mt_pension
@@ -631,6 +672,10 @@ class CoursSerializer(serializers.ModelSerializer):
             semestre = data.get('semestre', getattr(self.instance, 'semestre', None))
             if semestre not in ('S1', 'S2'):
                 raise serializers.ValidationError({'semestre': "Choisissez le semestre 1 ou 2."})
+        # Primaire : un cours sans enseignant revient au maître titulaire de la classe.
+        classe = data.get('code_classe', getattr(self.instance, 'code_classe', None))
+        if type_etab == 'PRIMAIRE' and classe and classe.titulaire_id and not data.get('mle_ens', getattr(self.instance, 'mle_ens', None)):
+            data['mle_ens'] = classe.titulaire
         return data
 
 class PeriodeSerializer(serializers.ModelSerializer):

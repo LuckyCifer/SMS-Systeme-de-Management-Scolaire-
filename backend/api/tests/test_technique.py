@@ -46,7 +46,7 @@ class ConfigurerLtcaTest(TestCase):
     def setUp(self):
         Annee.objects.create(code_annee='2026-2027', lib_annee='2026-2027', statut='EN COURS')
         for code in ('TEC', 'ELECTRICT', 'INDUSTRI', 'GEN', 'LIT', 'SCI', 'SPO'):
-            Module.objects.create(code_module=code, lib_module=code)
+            Module.objects.get_or_create(code_module=code, defaults={'lib_module': code})
         for code in ('SEC_FRA', 'SEC_ANG', 'SEC_MAT', 'SEC_PCH', 'SEC_HGO', 'SEC_ECM', 'SEC_EPS', 'SEC_INF', 'SEC_PHI'):
             Matiere.objects.create(code_matiere=code, lib_matiere=code, code_module_id='GEN', type_etab='SECONDAIRE')
 

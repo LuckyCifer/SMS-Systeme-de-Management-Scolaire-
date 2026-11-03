@@ -165,6 +165,20 @@ def scope_queryset_to_enseignant(request, qs, field='mle_ens'):
     return qs.filter(**{field: enseignant})
 
 
+def classes_titulaire(enseignant):
+    """Classes du primaire dont l'enseignant est le maître titulaire : il y tient toutes les matières."""
+    from .models import Classe
+    return list(Classe.objects.filter(titulaire=enseignant, etablissement__type_etab='PRIMAIRE')
+                .values_list('code_classe', flat=True))
+
+
+def enseigne_dans_classe(enseignant, code_classe):
+    """L'enseignant a un cours dans cette classe, ou en est le maître titulaire (primaire)."""
+    from .models import Cours
+    return bool(enseignant) and (Cours.objects.filter(mle_ens=enseignant, code_classe=code_classe).exists()
+                                 or code_classe in classes_titulaire(enseignant))
+
+
 def scope_queryset_to_enseignant_cours(request, qs, matiere_field='code_matiere', classe_field='code_classe'):
     """
     Restreint qs aux lignes dont (matière, classe) correspond à un Cours effectivement
@@ -180,9 +194,10 @@ def scope_queryset_to_enseignant_cours(request, qs, matiere_field='code_matiere'
     from django.db.models import Q
     from .models import Cours
     paires = Cours.objects.filter(mle_ens=enseignant).values_list('code_matiere_id', 'code_classe_id')
-    if not paires:
+    titulaire = classes_titulaire(enseignant)
+    if not paires and not titulaire:
         return qs.none()
-    q = Q()
+    q = Q(**{f'{classe_field}__in': titulaire}) if titulaire else Q()
     for mat, cls in paires:
         q |= Q(**{matiere_field: mat, classe_field: cls})
     return qs.filter(q)
@@ -200,9 +215,9 @@ def assert_enseignant_teaches(request, code_matiere, code_classe):
     from rest_framework.exceptions import PermissionDenied
     from .models import Cours
     enseignant = get_enseignant_profile(request)
-    if not enseignant or not Cours.objects.filter(
+    if not enseignant or not (Cours.objects.filter(
         mle_ens=enseignant, code_matiere_id=code_matiere, code_classe_id=code_classe,
-    ).exists():
+    ).exists() or code_classe in classes_titulaire(enseignant)):
         raise PermissionDenied("Vous n'enseignez pas cette matière dans cette classe.")
 
 

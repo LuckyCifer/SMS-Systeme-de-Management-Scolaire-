@@ -8,9 +8,9 @@ import { classeService, niveauScolaireService } from '../services/endpoints';
 import { LoadingState, ErrorState } from '../components/ApiState';
 import { useEtablissement } from '../hooks/useEtablissement';
 import { etabLabels } from '../utils/etabLabels';
-import { SERIES_PAR_NIVEAU, LIB_SERIE } from '../utils/notes';
+import { SERIES_PAR_NIVEAU, LIB_SERIE, niveauDansSection } from '../utils/notes';
 
-function Form({ item, onClose, onSave, niveauxOptions, labels, departements, specialites }) {
+function Form({ item, onClose, onSave, niveauxOptions, labels, departements, specialites, enseignants }) {
   const { t } = useApp();
   const tr = useTr();
 
@@ -27,6 +27,7 @@ function Form({ item, onClose, onSave, niveauxOptions, labels, departements, spe
     obs_classe:      item?.obs_classe       || '',
     systeme:         item?.systeme          || '',
     serie:           item?.serie            || '',
+    titulaire:       fkStr(item?.titulaire, 'mle_ens'),
   });
 
   // Spécialités filtrées selon le département sélectionné dans le formulaire
@@ -57,7 +58,14 @@ function Form({ item, onClose, onSave, niveauxOptions, labels, departements, spe
   ];
 
   return (
-    <form onSubmit={e => { e.preventDefault(); onSave({ ...f, code_sp: f.code_sp || null, code_dep: f.code_dep || null, systeme: f.systeme || null, serie: f.serie || null }); }}>
+    <form onSubmit={e => {
+      e.preventDefault();
+      const d = { ...f, code_sp: f.code_sp || null, code_dep: f.code_dep || null, systeme: f.systeme || null,
+                  serie: f.serie || null, titulaire: f.titulaire || null };
+      // Primaire : ni filière ni spécialité ; les valeurs déjà en base restent intactes.
+      if (labels?.isPrimaire) { delete d.code_dep; delete d.code_sp; }
+      onSave(d);
+    }}>
       <div className="sms-form-row">
         <FormField label={`${t.common.colCode} *`} name="code_classe" value={f.code_classe} onChange={ch} required disabled={!!item} placeholder="Ex : GI1-L1" />
         <FormField label={`${t.fields.libelle} *`} name="lib_classe"  value={f.lib_classe}  onChange={ch} required placeholder="Ex : Génie Informatique — Licence 1" />
@@ -65,14 +73,15 @@ function Form({ item, onClose, onSave, niveauxOptions, labels, departements, spe
 
       {labels?.isBilingue && (
         <FormField
-          label="Sous-système linguistique" name="systeme" type="select"
+          label={tr('Sous-système linguistique', 'Language subsystem')} name="systeme" type="select"
           value={f.systeme} onChange={ch} options={SYSTEMES_CLASSE} required
-          help="Établissement bilingue : précisez le sous-système suivi par cette classe."
+          help={tr('Établissement bilingue : précisez le sous-système suivi par cette classe.',
+                   'Bilingual school: specify the subsystem followed by this class.')}
         />
       )}
 
-      <div className="sms-form-row">
-        {/* Filière / Série / Niveau selon le type d'établissement */}
+      {!labels?.isPrimaire && <div className="sms-form-row">
+        {/* Filière / spécialité (secondaire, supérieur) */}
         <div className="sms-form-group">
           <label className="sms-label">{labels?.departementLabel || t.fields.departement}</label>
           <select className="sms-input" name="code_dep" value={f.code_dep} onChange={ch}>
@@ -93,7 +102,7 @@ function Form({ item, onClose, onSave, niveauxOptions, labels, departements, spe
             ))}
           </select>
         </div>
-      </div>
+      </div>}
 
       <div className="sms-form-row">
         <FormField
@@ -118,6 +127,15 @@ function Form({ item, onClose, onSave, niveauxOptions, labels, departements, spe
         />
       )}
 
+      {/* Primaire : le maître titulaire tient toutes les matières de sa classe. */}
+      {labels?.isPrimaire && (
+        <FormField label={tr('Maître titulaire', 'Class teacher')} name="titulaire" type="searchable"
+          value={f.titulaire} onChange={ch}
+          options={(enseignants || []).map(e => ({ value: e.mle_ens, label: `${e.nom_ens} ${e.prenom_ens || ''}`.trim() }))}
+          help={tr("Il voit toutes les matières de la classe (appel, notes) et reprend ses cours sans enseignant.",
+                   'They see every subject of the class (roll call, grades) and take over its courses without a teacher.')} />
+      )}
+
       <div className="sms-form-row">
         <FormField label={t.fields.effMax} name="eff_max"    type="number" value={f.eff_max}    onChange={ch} placeholder="Ex : 30" />
         <FormField label={t.fields.obs}    name="obs_classe"               value={f.obs_classe} onChange={ch} />
@@ -134,7 +152,7 @@ function Form({ item, onClose, onSave, niveauxOptions, labels, departements, spe
 export default function Classes() {
   const { t, toast, lang } = useApp();
   const tr = useTr();
-  const { typeEtab, systeme } = useEtablissement();
+  const { etab, typeEtab, systeme } = useEtablissement();
   const labels = etabLabels(typeEtab, systeme, lang);
 
   const [depFilter,    setDepFilter]    = useState('');
@@ -142,6 +160,7 @@ export default function Classes() {
   const [departements, setDepartements] = useState([]);
   const [specialites,  setSpecialites]  = useState([]);
   const [filteredSp,   setFilteredSp]   = useState([]);
+  const [enseignants,  setEnseignants]  = useState([]);
 
   useEffect(() => {
     Promise.all([
@@ -154,6 +173,11 @@ export default function Classes() {
       setFilteredSp(sps);
     }).catch(() => {});
   }, []);
+  useEffect(() => {
+    if (!labels.isPrimaire) return;
+    api.get('/api/enseignants/?page_size=500&ordering=nom_ens')
+      .then(r => setEnseignants(r.data.results ?? r.data)).catch(() => {});
+  }, [labels.isPrimaire]);
 
   useEffect(() => {
     if (!depFilter) {
@@ -188,6 +212,7 @@ export default function Classes() {
   ));
 
   const niveauxOptions = (niveaux || [])
+    .filter(n => typeEtab !== 'SECONDAIRE' || niveauDansSection(n.code_niveau, etab?.section))
     .sort((a, b) => (a.ordre || 0) - (b.ordre || 0))
     .map(n => ({ value: n.code_niveau, label: n.lib_niveau }));
 
@@ -198,13 +223,13 @@ export default function Classes() {
     { accessor:'code_classe',      label: t.common.colCode },
     { accessor:'lib_classe',       label: t.fields.libelle,         bold: true },
     ...(labels.isBilingue ? [{
-      key: 'systeme', label: 'Système', searchValue: r => r.systeme || '', render: r => (
+      key: 'systeme', label: tr('Système', 'System'), searchValue: r => r.systeme || '', render: r => (
         r.systeme
           ? <span className={`sms-badge ${SYSTEME_BADGE[r.systeme] || 'badge-secondary'}`}>{SYSTEME_LABEL[r.systeme] || r.systeme}</span>
           : <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>—</span>
       ),
     }] : []),
-    { accessor:'lib_dep',          label: labels.departementLabel },
+    ...(labels.isPrimaire ? [] : [{ accessor:'lib_dep', label: labels.departementLabel }]),
     { accessor:'lib_niv_scolaire', label: t.pages.parametres?.niveauScolaire || labels.niveauLabel },
     ...(labels.isSecondaire ? [{
       key: 'serie', label: tr('Série', 'Series'), searchValue: r => r.serie || '', render: r => r.serie
@@ -212,6 +237,10 @@ export default function Classes() {
         : (SERIES_PAR_NIVEAU[r.niveau_scolaire]
             ? <span className="sms-badge badge-warning" title={tr('Série à renseigner pour appliquer les coefficients', 'Series to be set to apply the coefficients')}>{tr('à renseigner', 'to be set')}</span>
             : <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>—</span>),
+    }] : []),
+    ...(labels.isPrimaire ? [{
+      key: 'titulaire', label: tr('Titulaire', 'Class teacher'), searchValue: r => r.nom_titulaire || '',
+      render: r => r.nom_titulaire || <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>{tr('à désigner', 'to be set')}</span>,
     }] : []),
     { accessor:'lib_bat',        label: t.fields.batiment },
     { key:'eff', label: t.fields.effMax, render: r => (
@@ -233,12 +262,14 @@ export default function Classes() {
       icon="fas fa-door-open" columns={COLS} data={data || []} addLabel={t.common.add}
       filters={
         <div className="flex gap-2 items-center" style={{ flexWrap: 'wrap' }}>
-          {/* Filière / Série / Niveau selon le type */}
-          <select className="sms-input" style={{ height: 34, minWidth: 180, fontSize: 12 }}
-            value={depFilter} onChange={e => setDepFilter(e.target.value)}>
-            <option value="">{labels.allDepsLabel}</option>
-            {departements.map(d => <option key={d.code_dep} value={d.code_dep}>{d.lib_dep}</option>)}
-          </select>
+          {/* Filière (secondaire, supérieur) */}
+          {!labels.isPrimaire && (
+            <select className="sms-input" style={{ height: 34, minWidth: 180, fontSize: 12 }}
+              value={depFilter} onChange={e => setDepFilter(e.target.value)}>
+              <option value="">{labels.allDepsLabel}</option>
+              {departements.map(d => <option key={d.code_dep} value={d.code_dep}>{d.lib_dep}</option>)}
+            </select>
+          )}
           {/* Spécialité / Option — supérieur + secondaire */}
           {labels.showDepartements && (
             <select className="sms-input" style={{ height: 34, minWidth: 180, fontSize: 12 }}
@@ -257,7 +288,7 @@ export default function Classes() {
       onAdd={async (d) => { try { await create(d); toast.success(t.toast.added); reload(); } catch (e) { toast.error(e.message); } }}
       onEdit={async (d) => { try { await update(d); toast.success(t.toast.updated); reload(); } catch (e) { toast.error(e.message); } }}
       onDelete={async (d) => { try { await remove(d); toast.success(t.toast.deleted); reload(); } catch (e) { toast.error(e.message); } }}
-      renderForm={p => <Form {...p} niveauxOptions={niveauxOptions} labels={labels} departements={departements} specialites={specialites} />}
+      renderForm={p => <Form {...p} niveauxOptions={niveauxOptions} labels={labels} departements={departements} specialites={specialites} enseignants={enseignants} />}
     />
   );
 }

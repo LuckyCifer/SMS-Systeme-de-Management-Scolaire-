@@ -8,6 +8,9 @@ faire une sauvegarde de la base avant (voir docs/Guide-installation-Docker-SMS.p
 
     python manage.py supprimer_etablissement LBN LBNK
     python manage.py supprimer_etablissement LBN LBNK --appliquer
+
+--donnees-seulement vide l'école de toutes ses données mais garde sa fiche (nom, logo,
+devise, coordonnées…), par exemple pour régénérer des données fictives.
 """
 from collections import Counter
 
@@ -26,8 +29,10 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument('codes', nargs='+', help='code_etab des établissements à supprimer')
         parser.add_argument('--appliquer', action='store_true', help='Supprime réellement.')
+        parser.add_argument('--donnees-seulement', action='store_true',
+                            help="Garde la fiche de l'établissement, supprime toutes ses données.")
 
-    def handle(self, *args, codes, appliquer, **opts):
+    def handle(self, *args, codes, appliquer, donnees_seulement=False, **opts):
         etabs = list(Etablissement.objects.filter(code_etab__in=codes))
         inconnus = set(codes) - {e.code_etab for e in etabs}
         if inconnus:
@@ -48,8 +53,12 @@ class Command(BaseCommand):
                                Tranche.objects.filter(code_pension__etablissement=etab),
                                Utilisateur.objects.filter(etablissement=etab)):
                         avant.update(qs.delete()[1])
+                    fiche = Etablissement.objects.filter(pk=etab.pk).values().first()
                     _, par_modele = etab.delete()
                     par_modele = dict(Counter(par_modele) + avant)
+                    if donnees_seulement:
+                        Etablissement.objects.create(**fiche)
+                        par_modele['api.Etablissement'] -= 1
                 except (ProtectedError, RestrictedError) as err:
                     raise CommandError(f"{etab.code_etab} : suppression bloquée par des données liées ({err})")
                 # Compte Django associé à chaque compte de l'application (même identifiant).

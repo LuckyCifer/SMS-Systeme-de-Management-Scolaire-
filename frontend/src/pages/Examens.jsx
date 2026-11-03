@@ -11,9 +11,20 @@ import { examenService } from '../services/endpoints';
 import { LoadingState, ErrorState } from '../components/ApiState';
 import AutocompleteField from '../components/AutocompleteField';
 import { enseignantService } from '../services/endpoints';
+import { useEtablissement } from '../hooks/useEtablissement';
+
+// Examens officiels et organismes proposés selon le type d'école (primaire : CEP / FSLC du
+// MINEDUB ; secondaire : BEPC, GCE, probatoire, bac, examens du technique). Supérieur : tous.
+const OFFICIELS_PAR_TYPE = {
+  PRIMAIRE:   { types: ['CEP', 'FSLC'], organismes: ['INTERNE', 'MINEDUB'] },
+  SECONDAIRE: { types: ['BEPC', 'GCE_O_LEVEL', 'PROBATOIRE', 'BAC', 'GCE_A_LEVEL', 'CAP', 'BT', 'BP'],
+                organismes: ['INTERNE', 'MINESEC', 'OBC', 'GCE_BOARD'] },
+};
 
 function Form({ item, onClose, onSave }) {
   const { t } = useApp();
+  const { typeEtab } = useEtablissement();
+  const officiels = OFFICIELS_PAR_TYPE[typeEtab];
   const [matieres, setMat]     = useState([]);
   const [classes,  setClasses] = useState([]);
   const [annees,   setAnnees]  = useState([]);
@@ -60,8 +71,10 @@ function Form({ item, onClose, onSave }) {
     { value: 'MIXTE', label: t.types.mixte },
   ];
 
-  const TYPES_OFFICIELS = Object.entries(t.typesOfficiels).map(([value, label]) => ({ value, label }));
-  const ORGANISMES      = Object.entries(t.organismesExamen).map(([value, label]) => ({ value, label }));
+  const TYPES_OFFICIELS = Object.entries(t.typesOfficiels).map(([value, label]) => ({ value, label }))
+    .filter(o => !officiels || officiels.types.includes(o.value) || o.value === f.type_officiel);
+  const ORGANISMES      = Object.entries(t.organismesExamen).map(([value, label]) => ({ value, label }))
+    .filter(o => !officiels || officiels.organismes.includes(o.value) || o.value === f.organisme);
 
   return (
     <form onSubmit={e => { e.preventDefault(); onSave({ ...f, type_officiel: f.type_officiel || null }); }}>

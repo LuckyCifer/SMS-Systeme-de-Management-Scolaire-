@@ -31,7 +31,8 @@ logger = logging.getLogger(__name__)
 from .utils import get_client_ip, log_action
 from . import vie_scolaire
 from . import horaires
-from .notes import (calculer_resultats, deliberer, generer_sequences, series_du_niveau, importer_fiche,
+from . import reinscription
+from .notes import (calculer_resultats, deliberer, generer_mois, generer_sequences, series_du_niveau, importer_fiche,
                     periode_close, verifier_periode_ouverte)
 from .permissions import RoleBasedPermission
 from .recherche import RechercheAvecLibelles
@@ -39,7 +40,7 @@ from .mixins import (
     EtablissementFilterMixin, EtablissementParRelationMixin, trusted_etablissement_header, type_etab_courant,
     is_super_admin, get_utilisateur_profile, is_etudiant, get_etudiant_profile, scope_queryset_to_etudiant,
     scope_queryset_to_enseignant, scope_queryset_to_enseignant_cours, assert_enseignant_teaches,
-    is_enseignant, get_enseignant_profile,
+    is_enseignant, get_enseignant_profile, enseigne_dans_classe,
 )
 from .models import (
     TypeEtab, Batiment, Salle, Jour, Langue, Module, Pension, Mention,
@@ -440,6 +441,14 @@ class AnneeViewSet(SMSBaseViewSet):
     search_fields    = ['lib_annee', 'code_annee']
     filterset_fields = ['statut']
 
+    def get_permissions(self):
+        # Les années sont communes à toutes les écoles : les créer, les modifier, les
+        # clôturer (passage d'année) est réservé au SUPER_ADMIN, sinon l'administrateur
+        # d'une école changerait l'année de toutes les autres.
+        if self.request.method not in ('GET', 'HEAD', 'OPTIONS'):
+            return [IsAuthenticated(), IsSuperAdmin()]
+        return [IsAuthenticated()]
+
     @action(detail=False, methods=['get'], url_path='en-cours')
     def annee_en_cours(self, request):
         annee = Annee.objects.filter(statut='EN COURS').first()
@@ -447,12 +456,12 @@ class AnneeViewSet(SMSBaseViewSet):
             return Response(AnneeSerializer(annee).data)
         return Response({'detail': 'Aucune année en cours.'}, status=status.HTTP_404_NOT_FOUND)
 
-    @action(detail=False, methods=['post'], url_path='passage-annee',
-            permission_classes=[IsAuthenticated, IsAdminOrSuperAdmin])
+    @action(detail=False, methods=['post'], url_path='passage-annee')
     def passage_annee(self, request):
         """
-        Clôture l'année EN COURS et crée la suivante (PLANIFIEE, sans dates).
-        Réservé aux rôles ADMIN et SUPER_ADMIN.
+        Clôture l'année EN COURS et crée la suivante (PLANIFIEE, sans dates), pour toutes
+        les écoles. Réservé au SUPER_ADMIN (voir get_permissions). Les élèves passent
+        ensuite d'une année à l'autre école par école (assistant de réinscription).
         """
         annee_courante = Annee.objects.filter(statut='EN COURS').first()
         if not annee_courante:
@@ -1059,6 +1068,13 @@ class EtudiantViewSet(EtablissementFilterMixin, SMSBaseViewSet):
             ],
         })
 
+    @action(detail=True, methods=['get'], url_path='assiduite')
+    def assiduite(self, request, pk=None):
+        """Demi-journées d'absence (appel journalier) et retards entre ?debut= et ?fin= (bulletin)."""
+        pk = self.get_object().pk  # contrôle d'accès (école, compte élève)
+        return Response(vie_scolaire.assiduite_eleve(pk, request.query_params.get('debut') or None,
+                                                     request.query_params.get('fin') or None))
+
     @action(detail=True, methods=['get'], url_path='decisions')
     def decisions(self, request, pk=None):
         pk = self.get_object().pk  # contrôle d'accès (école, compte élève)
@@ -1429,6 +1445,50 @@ class InscriptionViewSet(EtablissementFilterMixin, SMSBaseViewSet):
             ])
         return response
 
+    # ── Réinscription (api/reinscription.py) ──────────────────────────────────
+    def _contexte_reinscription(self, request, params):
+        profil = get_utilisateur_profile(request)
+        if not profil or profil.role not in ROLES_REINSCRIPTION:
+            return None, Response({'detail': "Réinscription réservée à l'administration et à la scolarité."},
+                                  status=status.HTTP_403_FORBIDDEN)
+        etab = Etablissement.objects.filter(code_etab=trusted_etablissement_header(request)).first()
+        if not etab:
+            return None, Response({'detail': 'Établissement indéterminé.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            source, cible = reinscription.annees(params.get('annee_source'), params.get('annee_cible'))
+        except reinscription.ErreurReinscription as e:
+            return None, Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        return (etab, source, cible), None
+
+    @action(detail=False, methods=['get'], url_path='reinscription')
+    def reinscription_proposition(self, request):
+        """Classe d'arrivée proposée à chaque élève de l'année source, et tarifs par niveau."""
+        ctx, erreur = self._contexte_reinscription(request, request.query_params)
+        if erreur:
+            return erreur
+        etab, source, cible = ctx
+        return Response(reinscription.proposer(etab.code_etab, source, cible))
+
+    @action(detail=False, methods=['post'], url_path='reinscrire')
+    def reinscrire(self, request):
+        """Crée les inscriptions validées et facture les frais de réinscription."""
+        ctx, erreur = self._contexte_reinscription(request, request.data)
+        if erreur:
+            return erreur
+        etab, source, cible = ctx
+        try:
+            bilan = reinscription.reinscrire(etab, source, cible, request.data.get('lignes'), request.data.get('tarifs'))
+        except reinscription.ErreurReinscription as e:
+            return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        log_action(request, 'CREATE', 'Inscription', cible.code_annee,
+                   detail=f"Réinscription {source.code_annee} → {cible.code_annee} : {bilan['inscrits']} élèves, "
+                          f"{bilan['factures']} factures ({bilan['montant_total']} FCFA)")
+        return Response(bilan, status=status.HTTP_201_CREATED)
+
+
+ROLES_REINSCRIPTION = {'SUPER_ADMIN', 'ADMIN', 'SCOLARITE'}
+
+
 class FraisInscriptionViewSet(EtablissementParRelationMixin, SMSBaseViewSet):
     etudiant_lookup = 'code_inscription__mle_etudiant'
     etablissement_lookups = ('code_inscription__etablissement',)
@@ -1634,6 +1694,16 @@ class PeriodeViewSet(SMSBaseViewSet):
         log_action(request, 'CREATE', 'Periode', code_annee, f'{creees} séquences générées')
         return Response({'creees': creees})
 
+    @action(detail=False, methods=['post'], url_path='generer-mois')
+    def generer_mois(self, request):
+        """Primaire : crée les mois (octobre → juin) des trimestres de l'année donnée."""
+        code_annee = request.data.get('code_annee')
+        if not code_annee:
+            return Response({'error': 'code_annee est requis.'}, status=status.HTTP_400_BAD_REQUEST)
+        creees = generer_mois(code_annee)
+        log_action(request, 'CREATE', 'Periode', code_annee, f'{creees} mois générés')
+        return Response({'creees': creees})
+
     def get_queryset(self):
         qs = super().get_queryset()
         type_str = _resolve_type_etab_str(self.request)
@@ -1824,8 +1894,7 @@ class AppelViewSet(EtablissementFilterMixin, SMSBaseViewSet):
         if not _scoped_queryset(ClasseViewSet, self.request).filter(pk=code_classe).exists():
             raise NotFound('Classe introuvable.')
         enseignant = get_enseignant_profile(self.request)
-        if is_enseignant(self.request) and not (
-                enseignant and Cours.objects.filter(mle_ens=enseignant, code_classe=code_classe).exists()):
+        if is_enseignant(self.request) and not enseigne_dans_classe(enseignant, code_classe):
             raise PermissionDenied("Vous n'enseignez pas dans cette classe.")
 
     @action(detail=False, methods=['get'], url_path='feuille')

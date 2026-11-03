@@ -43,6 +43,7 @@ const Parametrage     = lazy(() => import('../pages/Parametrage'));
 const Parametres      = lazy(() => import('../pages/Parametres'));
 const Absences        = lazy(() => import('../pages/Absences'));
 const VieScolaire     = lazy(() => import('../pages/VieScolaire'));
+const Reinscription   = lazy(() => import('../pages/Reinscription'));
 const Bulletins       = lazy(() => import('../pages/Bulletins'));
 const MonDossier      = lazy(() => import('../pages/MonDossier'));
 const ImportCsv       = lazy(() => import('../pages/ImportCsv'));
@@ -62,6 +63,7 @@ export default function AppRoutes() {
           <Route path="classes"     element={<RoleGuard page="classes"><Classes /></RoleGuard>} />
           <Route path="cours"       element={<RoleGuard page="cours"><Cours /></RoleGuard>} />
           <Route path="inscription" element={<RoleGuard page="inscription"><Inscription /></RoleGuard>} />
+          <Route path="reinscription" element={<RoleGuard page="reinscription"><Reinscription /></RoleGuard>} />
           <Route path="evaluation"  element={<RoleGuard page="evaluation"><Evaluation /></RoleGuard>} />
           <Route path="grades"      element={<RoleGuard page="grades"><Grades /></RoleGuard>} />
           <Route path="payments"    element={<RoleGuard page="payments"><Payments /></RoleGuard>} />

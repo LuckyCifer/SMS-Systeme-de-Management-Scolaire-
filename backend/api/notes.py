@@ -522,3 +522,39 @@ def generer_sequences(code_annee):
             )
             creees += 1
     return creees
+
+
+MOIS = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin',
+        'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre']
+
+
+def generer_mois(code_annee):
+    """
+    Primaire : crée les mois de chaque trimestre (sous-périodes, comme les séquences du
+    secondaire), d'octobre à juin : le carnet de notes du primaire est mensuel et la moyenne
+    d'un trimestre est celle de ses mois. Les jours de septembre de la rentrée sont rattachés
+    à octobre. Les trimestres qui ont déjà des mois sont laissés tels quels. Retourne le
+    nombre de mois créés.
+    """
+    import datetime
+    from .models import Periode
+    trimestres = Periode.objects.filter(code_annee=code_annee, type_etab='PRIMAIRE', periode_parent__isnull=True,
+                                        type_periode='ORDINAIRE').order_by('date_debut')
+    creees = 0
+    for trimestre in trimestres:
+        if trimestre.sous_periodes.exists() or not (trimestre.date_debut and trimestre.date_fin):
+            continue
+        tranches, debut = [], trimestre.date_debut
+        while debut <= trimestre.date_fin:
+            suivant = (debut.replace(day=1) + datetime.timedelta(days=32)).replace(day=1)
+            fin = min(suivant - datetime.timedelta(seconds=1), trimestre.date_fin)
+            if tranches and tranches[-1][2] == 9:     # septembre (rentrée) → octobre
+                tranches[-1] = (tranches[-1][0], fin, debut.month)
+            else:
+                tranches.append((debut, fin, debut.month))
+            debut = suivant
+        for debut, fin, mois in tranches:
+            Periode.objects.create(lib_periode=MOIS[mois - 1], date_debut=debut, date_fin=fin, type_etab='PRIMAIRE',
+                                   type_periode='ORDINAIRE', code_annee_id=code_annee, periode_parent=trimestre)
+            creees += 1
+    return creees

@@ -62,6 +62,7 @@ export const periodeService      = {
   ...crud('/api/periodes'),
   // Secondaire : crée les 6 séquences (2 par trimestre) de l'année.
   genererSequences: (code_annee) => api.post('/api/periodes/generer-sequences/', { code_annee }),
+  genererMois:      (code_annee) => api.post('/api/periodes/generer-mois/', { code_annee }),
 };
 export const matiereService      = crud('/api/matieres');
 export const moduleService       = crud('/api/modules');
