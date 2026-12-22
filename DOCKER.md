@@ -157,7 +157,10 @@ Toutes les commandes commencent par `docker compose -f docker-compose.demo.yml -
 
 **Restaurer une sauvegarde** (remplace toute la base) :
 ```bash
-docker compose -f docker-compose.demo.yml --env-file .env.demo exec -T db sh -c "gunzip | MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql -uroot sms" < backups/demo/sms_AAAAMMJJ_HHMM.sql.gz
+# Windows (Invite de commandes)
+docker compose -f docker-compose.demo.yml --env-file .env.demo exec -T db sh -c "gunzip | MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql -uroot sms" < backups\demo\sms_AAAAMMJJ_HHMM.sql.gz
+# Linux (guillemets simples, sinon la variable est remplacée par le shell du serveur)
+docker compose -f docker-compose.demo.yml --env-file .env.demo exec -T db sh -c 'gunzip | MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql -uroot sms' < backups/demo/sms_AAAAMMJJ_HHMM.sql.gz
 ```
 
 ### 8.3 Limites

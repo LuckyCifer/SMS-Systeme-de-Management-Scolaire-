@@ -1,0 +1,877 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>SMS — Documentation du développeur</title>
+<!--
+  Source de docs/Documentation-developpeur-SMS.pdf. Pour mettre la documentation à jour :
+  modifier ce fichier, puis l'ouvrir dans Chrome ou Edge → Imprimer (Ctrl+P) → « Enregistrer
+  au format PDF », format A4, marges « Par défaut », case « Graphiques d'arrière-plan » cochée.
+-->
+<style>
+  @page { size: A4; margin: 18mm 16mm 18mm 16mm; }
+  :root { --nuit: #1F3864; --moyen: #2E74B5; --clair: #D6E4F0; --texte: #1b1f24; --gris: #5b6470; --fond-code: #f4f6f9; }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { font-family: "Segoe UI", Arial, sans-serif; color: var(--texte); font-size: 10.5pt; line-height: 1.5; margin: 0; }
+  h1 { color: var(--nuit); font-size: 19pt; border-bottom: 2.5px solid var(--nuit); padding-bottom: 4px; margin: 0 0 12px; break-before: page; }
+  h2 { color: var(--nuit); font-size: 13.5pt; margin: 18px 0 6px; break-after: avoid; }
+  h3 { color: var(--moyen); font-size: 11.5pt; margin: 14px 0 4px; break-after: avoid; }
+  p { margin: 5px 0 7px; text-align: justify; }
+  ul, ol { margin: 4px 0 8px; padding-left: 22px; }
+  li { margin: 2px 0; }
+  code { font-family: Consolas, "Courier New", monospace; font-size: 9.2pt; background: var(--fond-code); padding: 0 3px; border-radius: 3px; }
+  pre { font-family: Consolas, "Courier New", monospace; font-size: 8.6pt; line-height: 1.4; background: var(--fond-code);
+        border-left: 3px solid var(--moyen); padding: 7px 10px; margin: 6px 0 10px; white-space: pre-wrap; break-inside: avoid; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 6px 0 12px; font-size: 9.2pt; break-inside: auto; }
+  th { background: var(--clair); color: var(--nuit); text-align: left; padding: 4px 6px; border: 1px solid #b7c6da; }
+  td { padding: 3px 6px; border: 1px solid #cfd8e3; vertical-align: top; }
+  tr { break-inside: avoid; }
+  .note, .attention { border-radius: 4px; padding: 7px 10px; margin: 8px 0 10px; break-inside: avoid; }
+  .note { background: #eef4fb; border-left: 4px solid var(--moyen); }
+  .attention { background: #fff5e6; border-left: 4px solid #d98a00; }
+  .note b:first-child, .attention b:first-child { color: var(--nuit); }
+  .couverture { height: 245mm; display: flex; flex-direction: column; justify-content: center; text-align: center; }
+  .couverture .titre { font-size: 30pt; font-weight: 800; color: var(--nuit); margin: 0; }
+  .couverture .sous-titre { font-size: 15pt; color: var(--moyen); margin: 8px 0 30px; }
+  .couverture .cadre { border-top: 3px solid var(--nuit); border-bottom: 3px solid var(--nuit); padding: 14px 0; margin: 0 20mm; }
+  .couverture .infos { margin-top: 40px; font-size: 10.5pt; color: var(--gris); line-height: 1.8; }
+  .sommaire { break-before: page; }
+  .sommaire h1 { break-before: avoid; }
+  .sommaire ol { list-style: none; padding-left: 0; font-size: 10.5pt; }
+  .sommaire ol ol { padding-left: 18px; font-size: 9.6pt; color: var(--gris); }
+  .sommaire li { margin: 3px 0; }
+  .sommaire a { color: var(--texte); text-decoration: none; }
+  .sommaire .ligne { display: flex; align-items: baseline; }
+  .sommaire .ligne .points { flex: 1; border-bottom: 1px dotted #9aa5b4; margin: 0 6px; }
+  .schema { display: flex; align-items: stretch; gap: 6px; margin: 10px 0 14px; break-inside: avoid; }
+  .schema .boite { flex: 1; border: 2px solid var(--nuit); border-radius: 6px; padding: 6px 8px; font-size: 8.8pt; background: #f7faff; }
+  .schema .boite b { color: var(--nuit); display: block; font-size: 9.6pt; margin-bottom: 2px; }
+  .schema .fleche { align-self: center; color: var(--moyen); font-size: 18pt; font-weight: 700; }
+  .deux { columns: 2; column-gap: 18px; }
+  .petit { font-size: 9pt; color: var(--gris); }
+  a { color: var(--moyen); }
+</style>
+</head>
+<body>
+
+<!-- ═══════════════════════════════ COUVERTURE ═══════════════════════════════ -->
+<section class="couverture">
+  <div class="cadre">
+    <p class="titre" style="text-align:center">SMS</p>
+    <p class="sous-titre" style="text-align:center">Système de Management Scolaire</p>
+    <p style="text-align:center;font-size:17pt;font-weight:700;color:var(--nuit);margin:0">Documentation technique du développeur</p>
+    <p style="text-align:center;margin-top:8px">Architecture, code, règles métier, maintenance, mises à jour et déploiement</p>
+  </div>
+  <div class="infos">
+    Projet : Yemeya Luc (LuckyCifer) — Yaoundé, Cameroun<br>
+    Dépôt : github.com/LuckyCifer/SMS-Systeme-de-Management-Scolaire-<br>
+    Version du code décrite : branche <code>deploiement-demo</code>, décembre 2026<br>
+    Date du document : 22 décembre 2026
+  </div>
+</section>
+
+<!-- ═══════════════════════════════ SOMMAIRE ═══════════════════════════════ -->
+<section class="sommaire">
+<h1>Sommaire</h1>
+<ol>
+  <li><a href="#s1" class="ligne"><span>1. Présentation et mode d'emploi du document</span><span class="points"></span><span>3</span></a></li>
+  <li><a href="#s2" class="ligne"><span>2. Architecture générale</span><span class="points"></span><span>4</span></a></li>
+  <li><a href="#s3" class="ligne"><span>3. Installer un poste de développement</span><span class="points"></span><span>6</span></a></li>
+  <li><a href="#s4" class="ligne"><span>4. Le backend (Django)</span><span class="points"></span><span>8</span></a>
+    <ol><li>Organisation, configuration, modèles, migrations, API, authentification, isolation par école, rôles, notes et délibérations, modules métier, journal d'audit, commandes de gestion</li></ol></li>
+  <li><a href="#s5" class="ligne"><span>5. Le frontend (React)</span><span class="points"></span><span>16</span></a>
+    <ol><li>Organisation, routage, appels à l'API, état global, CrudTable, langues, documents PDF, styles</li></ol></li>
+  <li><a href="#s6" class="ligne"><span>6. Les tests automatiques</span><span class="points"></span><span>20</span></a></li>
+  <li><a href="#s7" class="ligne"><span>7. Recettes : modifier l'application pas à pas</span><span class="points"></span><span>22</span></a></li>
+  <li><a href="#s8" class="ligne"><span>8. Diagnostiquer et corriger une erreur</span><span class="points"></span><span>24</span></a></li>
+  <li><a href="#s9" class="ligne"><span>9. Déploiement dans les établissements</span><span class="points"></span><span>26</span></a></li>
+  <li><a href="#s10" class="ligne"><span>10. Mises à jour régulières et gestion des versions</span><span class="points"></span><span>28</span></a></li>
+  <li><a href="#s11" class="ligne"><span>11. Annexes : glossaire, routes de l'API, pages, commandes</span><span class="points"></span><span>29</span></a></li>
+</ol>
+</section>
+
+<!-- ═══════════════════════════════ 1 ═══════════════════════════════ -->
+<h1 id="s1">1. Présentation et mode d'emploi du document</h1>
+
+<h2>1.1 L'application</h2>
+<p>SMS (Système de Management Scolaire) est une application web de gestion d'établissements scolaires camerounais. Une même installation gère <b>plusieurs écoles</b>, de trois types :</p>
+<ul>
+  <li><b>primaire</b> (maternelle comprise), francophone, anglophone ou bilingue ;</li>
+  <li><b>secondaire</b> (enseignement général et technique) ;</li>
+  <li><b>supérieur</b> (système LMD : licence, master, BTS).</li>
+</ul>
+<p>Elle couvre la scolarité (élèves, classes, inscriptions, réinscriptions), la pédagogie (matières, cours, emplois du temps, séances, absences, notes, bulletins, délibérations), les examens, les finances (pensions, paiements, factures, salaires), la vie scolaire (appel journalier, retards, alertes) et l'administration (comptes, rôles, journal d'audit, imports).</p>
+
+<h2>1.2 À qui s'adresse ce document</h2>
+<p>À un développeur qui reprend le projet <b>seul, sans assistance</b>, pour corriger les erreurs signalées par les établissements, faire évoluer l'application et la mettre à jour. Il suppose de connaître les bases de Python, de JavaScript, de SQL et de Git. Il n'est pas nécessaire de connaître déjà Django ou React : les mécanismes utilisés sont expliqués.</p>
+
+<h2>1.3 Comment l'utiliser</h2>
+<table>
+  <tr><th style="width:38%">Vous devez…</th><th>Lisez dans l'ordre</th></tr>
+  <tr><td>Prendre le projet en main</td><td>§2 (architecture), §3 (installation), puis survolez §4 et §5.</td></tr>
+  <tr><td>Corriger une erreur signalée</td><td>§8 (méthode de diagnostic), puis la partie du §4 ou du §5 concernée, puis §6 (tests).</td></tr>
+  <tr><td>Ajouter ou modifier une fonctionnalité</td><td>§4.1 (conventions de code), puis §7 (recettes pas à pas).</td></tr>
+  <tr><td>Installer l'application dans une école</td><td>§9.</td></tr>
+  <tr><td>Publier une mise à jour</td><td>§10.</td></tr>
+</table>
+<div class="note"><b>Autres documents du dépôt.</b> <code>CLAUDE.md</code> (racine) : résumé technique tenu à jour à chaque changement, très utile comme aide-mémoire des règles métier. <code>DOCKER.md</code> : notice d'installation avec Docker (développement et démonstration). <code>docs/Guide-utilisation-*.pdf</code> : guides des utilisateurs (primaire, secondaire, supérieur).</div>
+
+<!-- ═══════════════════════════════ 2 ═══════════════════════════════ -->
+<h1 id="s2">2. Architecture générale</h1>
+
+<h2>2.1 Vue d'ensemble</h2>
+<p>L'application est découpée en trois parties qui communiquent par HTTP et SQL, chacune dans un conteneur Docker :</p>
+<div class="schema">
+  <div class="boite"><b>Navigateur</b>Interface React compilée (pages, formulaires, PDF générés dans le navigateur).</div>
+  <div class="fleche">→</div>
+  <div class="boite"><b>nginx (web)</b>Sert l'interface ; transmet <code>/api</code>, <code>/admin</code>, <code>/static</code> au backend ; sert <code>/media</code>.</div>
+  <div class="fleche">→</div>
+  <div class="boite"><b>Django + gunicorn (backend)</b>API REST JSON, règles métier, calcul des notes, sécurité.</div>
+  <div class="fleche">→</div>
+  <div class="boite"><b>MySQL 8 (db)</b>Base <code>sms</code>, utf8mb4. Sauvegarde quotidienne (conteneur <i>sauvegarde</i>).</div>
+</div>
+<p>En <b>développement</b> (<code>docker-compose.yml</code>), nginx n'existe pas : le navigateur appelle directement Vite (port 5173) pour l'interface et Django (port 8000, serveur de développement <code>runserver</code>) pour l'API. En <b>démonstration ou en établissement</b> (<code>docker-compose.demo.yml</code>), tout passe par un seul port (8080).</p>
+<p>Le frontend ne fait <b>aucun calcul métier</b> (moyennes, rangs, droits) : il affiche ce que renvoie l'API. La sécurité (droits, école visible) est toujours appliquée par le serveur ; l'interface ne fait que masquer ce qui n'est pas permis.</p>
+
+<h2>2.2 Technologies et versions</h2>
+<table>
+  <tr><th>Partie</th><th>Technologie</th><th>Version</th><th>Rôle</th></tr>
+  <tr><td rowspan="9">Backend</td><td>Python</td><td>3.11</td><td>Langage (ne pas passer à 3.14, incompatible avec Django 5.2).</td></tr>
+  <tr><td>Django</td><td>5.2.12</td><td>Cadre web : modèles (ORM), migrations, administration.</td></tr>
+  <tr><td>Django REST Framework</td><td>3.17.0</td><td>API REST : ViewSets, serializers, filtres, pagination.</td></tr>
+  <tr><td>djangorestframework-simplejwt</td><td>5.5.1</td><td>Jetons JWT (connexion).</td></tr>
+  <tr><td>django-filter, django-cors-headers</td><td>25.2, 4.9.0</td><td>Filtres <code>?champ=</code>, CORS en développement.</td></tr>
+  <tr><td>drf-spectacular</td><td>0.30.0</td><td>Documentation interactive de l'API (Swagger, <code>/api/docs/</code>).</td></tr>
+  <tr><td>mysqlclient</td><td>2.2.8</td><td>Pilote MySQL.</td></tr>
+  <tr><td>Pillow, openpyxl</td><td>12.2.0, 3.1.5</td><td>Images (photos, logos), fichiers Excel (imports, exports).</td></tr>
+  <tr><td>gunicorn, whitenoise</td><td>23.0.0, 6.8.2</td><td>Serveur de production, fichiers statiques.</td></tr>
+  <tr><td rowspan="5">Frontend</td><td>React</td><td>18.3</td><td>Interface.</td></tr>
+  <tr><td>Vite</td><td>7.3</td><td>Serveur de développement et compilation.</td></tr>
+  <tr><td>react-router-dom</td><td>6.22</td><td>Navigation entre pages.</td></tr>
+  <tr><td>axios</td><td>1.6</td><td>Appels HTTP à l'API.</td></tr>
+  <tr><td>chart.js, html2pdf.js, Font Awesome</td><td>4.5, 0.14, 6.7</td><td>Graphiques, PDF (bulletins, reçus…), icônes.</td></tr>
+  <tr><td>Base</td><td>MySQL</td><td>8.0</td><td>Base <code>sms</code>, encodage utf8mb4, collation utf8mb4_unicode_ci.</td></tr>
+  <tr><td>Exploitation</td><td>Docker, Docker Compose, nginx</td><td>—, —, 1.27</td><td>Conteneurs, orchestration, serveur web.</td></tr>
+</table>
+
+<h2>2.3 Arborescence du dépôt</h2>
+<pre><code>Projet SMS/
+├── docker-compose.yml          Développement : db + backend (runserver) + frontend (Vite)
+├── docker-compose.demo.yml     Démonstration / établissement : db + backend (gunicorn) + web (nginx) + sauvegarde
+├── .env.demo.example           Modèle des secrets de la démonstration (copier en .env.demo)
+├── DOCKER.md                   Notice d'installation avec Docker
+├── CLAUDE.md                   Résumé technique et règles métier (aide-mémoire)
+├── docker/mysql-init/          Dump SQL importé au premier démarrage (*.sql non versionnés)
+├── backups/                    Sauvegardes de la base (non versionnées)
+├── docs/                       Guides utilisateurs et cette documentation (HTML + PDF)
+├── backend/
+│   ├── Dockerfile, docker-entrypoint.sh, requirements.txt
+│   ├── manage.py
+│   ├── sms_backend/            Configuration Django : settings.py, urls.py, wsgi.py
+│   ├── media/                  Fichiers envoyés : logos, photos, épreuves (non versionnés)
+│   └── api/                    L'application Django (tout le code métier)
+│       ├── models.py, serializers.py, views.py, urls.py
+│       ├── mixins.py, permissions.py, notes.py, …  (voir §4.1)
+│       ├── migrations/         0001 → 0045
+│       ├── management/commands/  Commandes de gestion (voir §4.12)
+│       └── tests/              Tests automatiques (voir §6)
+└── frontend/
+    ├── Dockerfile (dev), Dockerfile.demo + nginx.demo.conf (démonstration)
+    ├── package.json, vite.config.js, index.html
+    └── src/
+        ├── main.jsx, App.jsx    Démarrage
+        ├── routes/AppRoutes.jsx Toutes les routes (URL → page)
+        ├── pages/               38 pages
+        ├── components/          19 composants réutilisables (CrudTable…)
+        ├── layouts/             Navbar, Sidebar, Layout
+        ├── services/            api.js, endpoints.js, pdfService.js, lang.js
+        ├── context/             AppContext, NotificationContext, PdfPreviewContext
+        ├── hooks/               useApi, useEtablissement, useTr…
+        ├── i18n/                fr.js, en.js (textes de l'interface)
+        ├── utils/               roles.js, etabLabels.js, notes.js, Auth.js…
+        └── styles/custom.css    Styles (classes sms-*)</code></pre>
+
+<h2>2.4 Quelques chiffres</h2>
+<table>
+  <tr><th>Élément</th><th>Nombre</th><th>Élément</th><th>Nombre</th></tr>
+  <tr><td>Modèles (tables)</td><td>67</td><td>Pages React</td><td>38</td></tr>
+  <tr><td>Routes REST (ViewSets)</td><td>66</td><td>Composants réutilisables</td><td>19</td></tr>
+  <tr><td>Migrations</td><td>45</td><td>Lignes de Python (<code>api/</code>)</td><td>≈ 10 500</td></tr>
+  <tr><td>Tests automatiques</td><td>242</td><td>Lignes de JavaScript (<code>src/</code>)</td><td>≈ 24 000</td></tr>
+</table>
+
+<!-- ═══════════════════════════════ 3 ═══════════════════════════════ -->
+<h1 id="s3">3. Installer un poste de développement</h1>
+
+<h2>3.1 Prérequis</h2>
+<ul>
+  <li><b>Docker Desktop</b> (Windows / macOS) ou Docker Engine (Linux), démarré.</li>
+  <li><b>Git</b>, un éditeur (Visual Studio Code conseillé).</li>
+  <li>Le <b>dump de la base</b> <code>01-sms.sql</code> et le dossier <b><code>backend/media/</code></b>, transmis à part (données personnelles, jamais sur GitHub).</li>
+  <li>Ports libres : 5173 (interface), 8000 (API), 3309 (MySQL).</li>
+</ul>
+
+<h2>3.2 Installation</h2>
+<pre><code>git clone https://github.com/LuckyCifer/SMS-Systeme-de-Management-Scolaire-.git
+cd SMS-Systeme-de-Management-Scolaire-
+# placer 01-sms.sql dans docker/mysql-init/  et  le dossier media/ dans backend/
+docker compose up -d --build</code></pre>
+<p>Le premier démarrage prend de 5 à 15 minutes (téléchargement, compilation, import de la base). Les migrations Django sont appliquées automatiquement par <code>backend/docker-entrypoint.sh</code> à chaque démarrage du backend.</p>
+<table>
+  <tr><th>Quoi</th><th>Adresse</th></tr>
+  <tr><td>Interface</td><td>http://localhost:5173</td></tr>
+  <tr><td>API</td><td>http://localhost:8000/api/</td></tr>
+  <tr><td>Documentation interactive de l'API (Swagger)</td><td>http://localhost:8000/api/docs/</td></tr>
+  <tr><td>Base MySQL (DBeaver, phpMyAdmin…)</td><td>hôte 127.0.0.1, port 3309, utilisateur root, mot de passe smsroot</td></tr>
+</table>
+<div class="note"><b>Modification du code.</b> Le code du backend et du frontend est monté dans les conteneurs : une modification est prise en compte sans reconstruire (Django recharge, Vite rafraîchit la page). Il faut reconstruire (<code>docker compose up -d --build</code>) seulement après un changement de <code>requirements.txt</code>, <code>package.json</code> ou d'un Dockerfile. Sous Windows, Vite surveille les fichiers par scrutation (<code>SMS_VITE_POLLING=true</code>).</div>
+
+<h2>3.3 Commandes courantes</h2>
+<table>
+  <tr><th>Action</th><th>Commande</th></tr>
+  <tr><td>Démarrer / arrêter</td><td><code>docker compose up -d</code> / <code>docker compose stop</code></td></tr>
+  <tr><td>Logs du backend</td><td><code>docker compose logs -f backend</code></td></tr>
+  <tr><td>Commande Django</td><td><code>docker compose exec backend python manage.py &lt;commande&gt;</code></td></tr>
+  <tr><td>Créer une migration</td><td><code>docker compose exec backend python manage.py makemigrations api</code></td></tr>
+  <tr><td>Lancer tous les tests</td><td><code>docker compose exec backend python manage.py test api --noinput</code></td></tr>
+  <tr><td>Console Python avec Django</td><td><code>docker compose exec backend python manage.py shell</code></td></tr>
+  <tr><td>Console MySQL</td><td><code>docker compose exec db mysql -uroot -psmsroot sms</code></td></tr>
+  <tr><td>Compiler le frontend (vérification)</td><td><code>docker compose exec frontend npx vite build</code></td></tr>
+</table>
+<div class="attention"><b>Ne jamais utiliser <code>docker compose down -v</code>.</b> L'option <code>-v</code> supprime le volume de la base : toutes les données sont perdues et la base est réimportée depuis le dump au démarrage suivant.</div>
+
+<h2>3.4 Comptes pour tester</h2>
+<p>La base de démonstration contient des comptes fictifs par école, tous avec le mot de passe <code>Demo2026!</code> : <code>dor_admin</code>, <code>dor_ens1</code>… (Groupe Scolaire Bilingue Dorcas, primaire), <code>mbd_*</code> (Lycée Bilingue de Mbouda), <code>ltca_*</code> (Lycée Technique Charles Atangana), <code>ista_ens*</code>, <code>islt_ens*</code> (supérieur). Le compte SUPER_ADMIN est transmis à part.</p>
+
+<!-- ═══════════════════════════════ 4 ═══════════════════════════════ -->
+<h1 id="s4">4. Le backend (Django)</h1>
+
+<h2>4.1 Organisation du code et conventions</h2>
+<p>Tout le code métier est dans l'application Django <code>backend/api/</code>. Le dossier <code>backend/sms_backend/</code> ne contient que la configuration.</p>
+<table>
+  <tr><th style="width:24%">Fichier</th><th>Rôle</th></tr>
+  <tr><td><code>models.py</code></td><td>Les 67 modèles (une classe = une table MySQL). Voir §4.3.</td></tr>
+  <tr><td><code>serializers.py</code></td><td>Conversion modèle ↔ JSON et validation des données reçues (ex. conflits d'emploi du temps, pauses, comptes).</td></tr>
+  <tr><td><code>views.py</code></td><td>Les ViewSets de l'API (un par ressource), les vues de connexion, du tableau de bord et des imports. Le plus gros fichier (≈ 3 700 lignes) : chercher la ressource par <code>class NomViewSet</code>.</td></tr>
+  <tr><td><code>urls.py</code></td><td>Enregistre chaque ViewSet sur une adresse (<code>router.register('classes', ClasseViewSet)</code>) et les quelques vues hors routeur.</td></tr>
+  <tr><td><code>mixins.py</code></td><td>Isolation par école et périmètre des rôles ÉLÈVE et ENSEIGNANT (§4.7).</td></tr>
+  <tr><td><code>permissions.py</code></td><td>Droits d'écriture par rôle (§4.8).</td></tr>
+  <tr><td><code>notes.py</code></td><td><b>Seul endroit</b> des calculs de notes : moyennes, rangs, appréciations, délibérations, LMD, séquences et mois (§4.9).</td></tr>
+  <tr><td><code>vie_scolaire.py</code></td><td>Appel journalier, absences du jour, justifications, alertes d'absentéisme.</td></tr>
+  <tr><td><code>horaires.py</code></td><td>Pauses de l'emploi du temps : aucun cours ne chevauche une pause.</td></tr>
+  <tr><td><code>reinscription.py</code></td><td>Proposition de classe d'arrivée et réinscription d'une année sur la suivante, avec facturation.</td></tr>
+  <tr><td><code>cycles.py</code></td><td>Supérieur : cycles (BTS, Licence…) qui peuvent accueillir une classe.</td></tr>
+  <tr><td><code>imports.py</code></td><td>Imports CSV / Excel : un « importeur » par type (enseignants, personnel, élèves, inscriptions, notes, paiements).</td></tr>
+  <tr><td><code>recherche.py</code></td><td>Filtre de recherche <code>?search=</code> qui trouve aussi les libellés des codes (« Payé » trouve PAYE).</td></tr>
+  <tr><td><code>deduction_classes.py</code></td><td>Déduction du niveau et de la série d'une classe d'après son libellé (« 2nde C » → 2NDE_FR, série C).</td></tr>
+  <tr><td><code>utils.py</code></td><td><code>get_client_ip</code>, <code>log_action</code> (journal d'audit), <code>moyenne_ponderee</code>, contrôles de dates.</td></tr>
+  <tr><td><code>pagination.py</code>, <code>image_utils.py</code>, <code>admin.py</code></td><td>Pagination (20 par défaut, <code>?page_size=</code> jusqu'à 5 000), redimensionnement d'images, administration Django.</td></tr>
+</table>
+
+<h3>Conventions de code (à respecter)</h3>
+<ul>
+  <li><b>Nommage</b> : modèles en PascalCase français (<code>FicheNotes</code>), tables en snake_case (<code>fiche_notes</code>), clés primaires <code>code_*</code> pour les entités métier, auto-incrément pour les transactions.</li>
+  <li><b>Commentaires</b> en français, sections séparées par <code># ── Titre ───</code>.</li>
+  <li><b>Toute donnée d'école</b> passe par <code>EtablissementFilterMixin</code> ou <code>EtablissementParRelationMixin</code> (§4.7).</li>
+  <li><b>Tout calcul de notes</b> est dans <code>notes.py</code> ; le frontend n'en refait aucun.</li>
+  <li><b>Commandes de données</b> : aperçu par défaut, enregistrement seulement avec <code>--appliquer</code> (§4.12).</li>
+  <li><b>Textes d'interface</b> jamais écrits en dur : le serveur renvoie des codes (PAYE, MATIN…), l'interface les traduit (§5.6).</li>
+  <li><b>Tests</b> dans <code>api/tests/</code> ; toute la suite doit passer avant de livrer.</li>
+</ul>
+
+<h2>4.2 Configuration (<code>sms_backend/settings.py</code>)</h2>
+<p>Les réglages sensibles sont lus dans les <b>variables d'environnement</b> (fichier <code>.env</code>, ou section <code>environment</code> de Docker Compose). Les valeurs par défaut sont sûres : sans variable, l'application démarre en mode production.</p>
+<table>
+  <tr><th>Variable</th><th>Défaut</th><th>Effet</th></tr>
+  <tr><td><code>DEBUG</code></td><td>False</td><td>True en développement seulement (pages d'erreur détaillées, CORS ouvert, tous les hôtes acceptés).</td></tr>
+  <tr><td><code>SECRET_KEY</code></td><td>—</td><td>Obligatoire si DEBUG=False (le serveur refuse de démarrer sinon). Signe les jetons JWT.</td></tr>
+  <tr><td><code>ALLOWED_HOSTS</code></td><td>localhost,127.0.0.1</td><td>Noms ou adresses IP par lesquels on ouvre l'application.</td></tr>
+  <tr><td><code>DB_NAME</code>, <code>DB_USER</code>, <code>DB_PASSWORD</code>, <code>DB_HOST</code>, <code>DB_PORT</code></td><td>sms, root, —, 127.0.0.1, 3306</td><td>Connexion MySQL.</td></tr>
+  <tr><td><code>CORS_ALLOWED_ORIGINS</code></td><td>localhost:5173</td><td>Origines autorisées quand l'interface est sur une autre adresse que l'API.</td></tr>
+  <tr><td><code>SECURE_SSL_REDIRECT</code>, <code>SECURE_HSTS_SECONDS</code>, <code>BEHIND_HTTPS_PROXY</code></td><td>True, 31536000, False</td><td>Sécurité HTTPS (désactivée dans la démonstration en HTTP simple).</td></tr>
+  <tr><td><code>EMAIL_*</code></td><td>console</td><td>Envoi de courriels (affichés dans les logs par défaut).</td></tr>
+</table>
+<p>Autres réglages notables : JWT (jeton d'accès 24 h, jeton de rafraîchissement 30 jours, liste noire à la déconnexion) ; cache Django en base (table <code>sms_cache</code>, créée par <code>createcachetable</code> dans l'entrypoint) ; pagination et filtres par défaut de DRF ; fichiers statiques servis par whitenoise.</p>
+
+<h2>4.3 Les modèles de données</h2>
+<p>« École » : la table a un champ <code>etablissement</code> (ou est rattachée à l'école par une relation). « Commun » : partagée par toutes les écoles.</p>
+<table>
+  <tr><th style="width:22%">Domaine</th><th>Modèles</th><th style="width:14%">Portée</th></tr>
+  <tr><td>Référentiels</td><td><code>TypeEtab, Jour, Langue, Module, Mention, Rapport, NiveauScolaire</code> (niveaux nationaux : 6EME_FR, CM2_FR, L1_SUP…), <code>Annee</code> (années scolaires), <code>Periode</code> (trimestres, semestres, séquences, mois), <code>Matiere, TypeEvaluation</code></td><td>Commun</td></tr>
+  <tr><td>Structure</td><td><code>Etablissement</code> (type, système, section, règle LMD, modèle de bulletin primaire…), <code>Batiment, Salle, Faculte, Departement, Specialite, Cycle, Niveau, Classe, MentionClasse</code></td><td>École</td></tr>
+  <tr><td>Acteurs</td><td><code>Etudiant, Enseignant, Personnel, Utilisateur</code> (comptes), <code>Tuteur, EtudiantTuteur</code></td><td>École</td></tr>
+  <tr><td>Finances</td><td><code>Pension, Tranche, Frais, Inscription, FraisInscription, Paiement, Moratoire, Facture, FactureDetail, PaiementSalaire, RapportFinancier</code></td><td>École</td></tr>
+  <tr><td>Pédagogie</td><td><code>Cours</code> (matière × classe × année), <code>CoefficientMatiere</code> (grille), <code>UniteEnseignement</code> (UE du supérieur), <code>Evaluation</code> (notes /20), <code>FicheNotes, FicheNotesDetail, ClotureNotes, ConfigBulletin, Qualification</code></td><td>École</td></tr>
+  <tr><td>Emploi du temps, présence</td><td><code>Planning, PauseHoraire, Seance, Absence, Appel, AppelLigne, RapportCours</code></td><td>École</td></tr>
+  <tr><td>Examens, décisions, documents</td><td><code>Examen, Epreuve, Convocation, Decision, Diplome, CarteEtudiant, Stage, LettreAdmission, BadgeAcces, DocumentGenere, RapportStatistique, RapportAssiduite</code></td><td>École</td></tr>
+  <tr><td>Traçabilité</td><td><code>AuditLog</code></td><td>École</td></tr>
+</table>
+<h3>Relations essentielles</h3>
+<ul>
+  <li>Un <b>élève</b> (<code>Etudiant</code>, clé <code>mle_etudiant</code>) appartient à une école ; il est rattaché à une classe pour une année par une <b>Inscription</b> (classe × année).</li>
+  <li>Une <b>Classe</b> a un niveau national (<code>niveau_scolaire</code>), éventuellement une série (<code>serie</code>), un sous-système (<code>systeme</code>) et, au primaire, un maître <b>titulaire</b>.</li>
+  <li>Un <b>Cours</b> associe une matière à une classe pour une année ; au supérieur, il appartient à une unité d'enseignement (<code>ue</code>) et porte des crédits.</li>
+  <li>Une <b>Evaluation</b> est une note /20 d'un élève, dans une matière, une classe, une période et un type d'évaluation. Au primaire, son <code>appreciation</code> (A+, A, ECA, NA) est déduite de la note dans <code>Evaluation.save()</code>.</li>
+  <li>Une <b>Periode</b> de premier niveau (trimestre, semestre) peut avoir des sous-périodes (<code>periode_parent</code>) : séquences du secondaire, mois ou séquences du primaire.</li>
+  <li>Un <b>Utilisateur</b> (compte de connexion, clé <code>login</code>) a un rôle et une école (vide pour SUPER_ADMIN). Il est relié à sa fiche par <code>Enseignant.utilisateur</code> ou <code>Etudiant.utilisateur</code>.</li>
+</ul>
+
+<h2>4.4 Les migrations</h2>
+<p>Chaque modification de <code>models.py</code> doit être accompagnée d'une migration :</p>
+<pre><code>docker compose exec backend python manage.py makemigrations api   # crée api/migrations/00NN_*.py
+docker compose exec backend python manage.py migrate              # applique (fait aussi au démarrage)</code></pre>
+<ul>
+  <li>Relire le fichier généré avant de le commiter ; lui donner un nom parlant si besoin (<code>--name bulletin_competences</code>).</li>
+  <li>Une migration peut aussi modifier des données avec <code>migrations.RunPython(fonction, fonction_inverse)</code> (exemple : <code>0045_bulletin_competences.py</code> crée les matières du bulletin par compétences). Dans la fonction, utiliser <code>apps.get_model('api', 'Nom')</code>, jamais l'import direct du modèle.</li>
+  <li>Une migration déjà publiée ne se modifie plus : on en écrit une nouvelle.</li>
+</ul>
+<div class="attention"><b>Deux pièges MySQL connus.</b><br>
+1. <b>Erreur 3780</b> lors de l'ajout d'une clé étrangère : quelques anciennes tables sont en collation <code>utf8mb4_0900_ai_ci</code>, les autres en <code>utf8mb4_unicode_ci</code>. Aligner la collation de la colonne avant d'ajouter la clé (méthode : migration 0022).<br>
+2. <b>Migration à moitié appliquée</b> : MySQL n'annule pas les changements de structure en cas d'erreur. Compléter à la main ce qui manque, puis marquer la migration comme faite : <code>python manage.py migrate api 00NN --fake</code>.</div>
+
+<h2>4.5 L'API REST</h2>
+<h3>La classe de base <code>SMSBaseViewSet</code></h3>
+<p>Presque tous les ViewSets héritent de <code>SMSBaseViewSet</code> (dans <code>views.py</code>), qui fournit automatiquement, pour une ressource <code>/api/&lt;ressource&gt;/</code> :</p>
+<table>
+  <tr><th>Requête</th><th>Effet</th></tr>
+  <tr><td><code>GET /api/classes/</code></td><td>Liste paginée (<code>?page=</code>, <code>?page_size=</code>), filtrée (<code>?code_annee=2026-2027</code>, champs de <code>filterset_fields</code>), recherchée (<code>?search=</code>, champs de <code>search_fields</code>), triée (<code>?ordering=champ</code>).</td></tr>
+  <tr><td><code>GET /api/classes/&lt;id&gt;/</code></td><td>Détail.</td></tr>
+  <tr><td><code>POST</code>, <code>PUT</code>, <code>PATCH</code>, <code>DELETE</code></td><td>Création, modification, suppression ; chaque écriture est tracée dans le journal d'audit. Une suppression bloquée par des données liées renvoie 409 avec la liste des tables liées.</td></tr>
+  <tr><td><code>POST /api/classes/bulk-delete/</code></td><td>Suppression en masse : <code>{"ids": [...]}</code>.</td></tr>
+  <tr><td><code>GET /api/&lt;ressource&gt;/export-csv/</code></td><td>Export CSV (sur les ressources principales), qui respecte les filtres de la liste.</td></tr>
+</table>
+<p>Les droits appliqués sont <code>IsAuthenticated</code> (connexion obligatoire) et <code>RoleBasedPermission</code> (§4.8). Deux attributs règlent l'accès d'un compte ÉLÈVE : <code>etudiant_lookup</code> (chemin vers l'élève : il ne voit que ses propres lignes) et <code>interdit_etudiant = True</code> (données du personnel : il ne voit rien).</p>
+<h3>Anatomie d'un ViewSet</h3>
+<pre><code>class InscriptionViewSet(EtablissementFilterMixin, SMSBaseViewSet):   # mixin d'école EN PREMIER
+    etudiant_lookup  = 'mle_etudiant'                # un élève ne voit que ses inscriptions
+    queryset         = Inscription.objects.select_related('code_classe', 'mle_etudiant', 'code_annee')
+    serializer_class = InscriptionSerializer
+    search_fields    = ['mle_etudiant__nom', 'mle_etudiant__prenom', 'code_classe__lib_classe']
+    filterset_fields = ['code_classe', 'code_annee', 'code_cycle', 'mle_etudiant']
+
+    @action(detail=False, methods=['get'], url_path='stats')       # GET /api/inscriptions/stats/
+    def stats(self, request):
+        qs = self.filter_queryset(self.get_queryset())             # toujours partir de get_queryset()
+        ...
+        return Response(resultat)</code></pre>
+<div class="attention"><b>Règle de sécurité des actions de détail.</b> Dans une action <code>@action(detail=True)</code>, commencer <b>toujours</b> par <code>objet = self.get_object()</code>, qui applique l'école et le périmètre du rôle. Un filtre direct (<code>Modele.objects.get(pk=pk)</code>) contournerait l'isolation et laisserait lire les données d'une autre école.</div>
+<h3>Points d'entrée particuliers</h3>
+<table>
+  <tr><th style="width:42%">Adresse</th><th>Rôle</th></tr>
+  <tr><td><code>POST /api/auth/sms-login/</code></td><td>Connexion (§4.6).</td></tr>
+  <tr><td><code>POST /api/auth/refresh/</code>, <code>/verify/</code>, <code>/sms-logout/</code></td><td>Renouveler, vérifier, révoquer un jeton.</td></tr>
+  <tr><td><code>GET /api/dashboard/stats/</code></td><td>Chiffres du tableau de bord (année active en <code>?code_annee=</code>).</td></tr>
+  <tr><td><code>GET /api/evaluations/moyennes/</code></td><td>Moyennes, rangs, appréciations d'une classe (§4.9).</td></tr>
+  <tr><td><code>GET /api/evaluations/releve/</code></td><td>Relevé de notes LMD du supérieur.</td></tr>
+  <tr><td><code>POST /api/decisions/generer/</code></td><td>Délibération automatique.</td></tr>
+  <tr><td><code>POST /api/import-csv/&lt;type&gt;/</code>, <code>GET …/template/</code></td><td>Import CSV / Excel et modèle de fichier.</td></tr>
+  <tr><td><code>/api/docs/</code></td><td>Documentation interactive de toutes les routes, avec essai en direct.</td></tr>
+</table>
+<p>La liste complète des 66 ressources est en annexe (§11.2).</p>
+
+<h2>4.6 Authentification</h2>
+<ol>
+  <li>L'interface envoie <code>POST /api/auth/sms-login/</code> avec <code>login</code> et <code>password</code>.</li>
+  <li><code>SmsLoginView</code> vérifie le mot de passe haché du modèle <code>Utilisateur</code> (<code>check_password</code>), crée au besoin l'utilisateur Django technique de même nom, puis renvoie <code>access</code>, <code>refresh</code> et le profil (rôle, école, type d'école).</li>
+  <li>L'interface garde les jetons dans <code>localStorage</code> (<code>sms_access</code>, <code>sms_refresh</code>) ; axios ajoute <code>Authorization: Bearer &lt;access&gt;</code> à chaque requête.</li>
+  <li>Sur une erreur 401, axios tente une fois <code>/api/auth/refresh/</code> puis rejoue la requête ; en cas d'échec, les jetons sont effacés et l'utilisateur doit se reconnecter. Les adresses de connexion elles-mêmes ne déclenchent jamais ce rafraîchissement (un mauvais mot de passe est une erreur à afficher).</li>
+</ol>
+<p><b>Limitation des tentatives</b> : 5 échecs sur un identifiant, ou 20 depuis une même adresse IP, bloquent la connexion pendant 15 minutes (réponse 429), même avec le bon mot de passe. Une connexion réussie remet à zéro le compteur de l'identifiant. Les constantes <code>ECHECS_MAX_IDENTIFIANT</code>, <code>ECHECS_MAX_IP</code> et <code>BLOCAGE_SECONDES</code> sont au-dessus de <code>SmsLoginView</code>. Pour débloquer un compte tout de suite : <code>docker compose exec backend python manage.py shell -c "from django.core.cache import cache; cache.clear()"</code>.</p>
+<p>Toutes les connexions (réussies, échouées, bloquées) sont tracées dans le journal d'audit.</p>
+
+<h2>4.7 Isolation par école (<code>api/mixins.py</code>)</h2>
+<p>C'est la règle de sécurité la plus importante : <b>chaque compte ne voit et ne modifie que les données de son école</b>. Seul le SUPER_ADMIN change d'école, une à la fois, avec le sélecteur du bandeau.</p>
+<ul>
+  <li><code>trusted_etablissement_header(request)</code> donne l'école courante : pour un SUPER_ADMIN, celle de l'en-tête <code>X-Etablissement-Id</code> envoyé par l'interface (si elle existe, sinon la première école active) ; pour tout autre rôle, <b>toujours</b> son école en base (l'en-tête est ignoré, ce qui empêche de lire une autre école en le falsifiant).</li>
+  <li><code>EtablissementFilterMixin</code> (modèles avec un champ <code>etablissement</code>) : filtre toutes les listes sur l'école courante, refuse tout si elle est indéterminée, et impose l'école à la création et à la modification.</li>
+  <li><code>EtablissementParRelationMixin</code> (modèles sans ce champ) : déclare <code>etablissement_lookups = ('mle_etudiant__etablissement',)</code> ; même filtrage, et refus d'enregistrer une donnée rattachée à une autre école.</li>
+  <li><code>type_etab_courant(request)</code> : type de l'école courante (PRIMAIRE, SECONDAIRE, SUPERIEUR). Le type n'est jamais choisi par le client.</li>
+  <li>Rôle ENSEIGNANT : <code>scope_queryset_to_enseignant*</code> limite aux matières et classes de l'enseignant ; au primaire, le titulaire voit toutes les matières de sa classe (<code>classes_titulaire</code>, <code>enseigne_dans_classe</code>).</li>
+  <li>Rôle ÉLÈVE : <code>scope_queryset_to_etudiant</code> limite à la fiche reliée au compte.</li>
+</ul>
+<p>Les tests <code>test_isolation.py</code>, <code>test_ecole_courante.py</code> et <code>test_securite_donnees.py</code> vérifient ces règles : ils doivent toujours passer.</p>
+
+<h2>4.8 Rôles et permissions</h2>
+<p>Dix rôles (<code>Utilisateur.ROLE_CHOICES</code>). Les pages visibles sont définies côté interface dans <code>frontend/src/utils/roles.js</code> (<code>ROLE_PERMISSIONS</code>) ; les droits d'écriture sont appliqués côté serveur dans <code>backend/api/permissions.py</code> (<code>ROLE_WRITE_PERMISSIONS</code>). <b>Les deux fichiers doivent rester synchronisés.</b></p>
+<table>
+  <tr><th>Rôle</th><th>Créer</th><th>Modifier</th><th>Supprimer</th><th>Remarque</th></tr>
+  <tr><td>SUPER_ADMIN</td><td>oui</td><td>oui</td><td>oui</td><td>Toutes les écoles, une à la fois ; seul à gérer les années scolaires et les comptes SUPER_ADMIN.</td></tr>
+  <tr><td>ADMIN (proviseur, directeur)</td><td>oui</td><td>oui</td><td>oui</td><td>Toutes les pages de son école ; comptes, journal d'audit.</td></tr>
+  <tr><td>SCOLARITE</td><td>oui</td><td>oui</td><td>oui</td><td>Élèves, classes, inscriptions, notes, coefficients, réinscription.</td></tr>
+  <tr><td>CENSEUR</td><td>oui</td><td>oui</td><td>non</td><td>Valide les fiches de notes, clôture les périodes.</td></tr>
+  <tr><td>ENSEIGNANT</td><td>oui</td><td>oui</td><td>non</td><td>Ses classes et matières seulement.</td></tr>
+  <tr><td>COMPTABLE (économe)</td><td>oui</td><td>oui</td><td>non</td><td>Paiements, inscriptions.</td></tr>
+  <tr><td>SURVEILLANT_GENERAL</td><td>oui</td><td>oui</td><td>non</td><td>Vie scolaire, absences.</td></tr>
+  <tr><td>DIRECTION, APEE</td><td>non</td><td>non</td><td>non</td><td>Consultation.</td></tr>
+  <tr><td>ETUDIANT</td><td>non</td><td>non</td><td>non</td><td>Ses propres notes et son dossier, si son compte est relié à sa fiche.</td></tr>
+</table>
+<p>Règles particulières codées dans les ViewSets : générer les décisions, modifier les coefficients, valider ou rouvrir une fiche de notes, clôturer une période (<code>ROLES_GESTION_NOTES</code> : SUPER_ADMIN, ADMIN, SCOLARITE, CENSEUR) ; réinscription (<code>ROLES_REINSCRIPTION</code>) ; comptes (<code>UtilisateurViewSet</code> : ADMIN et SUPER_ADMIN, un compte est toujours créé dans l'école connectée).</p>
+
+<h2>4.9 Notes, bulletins et délibérations (<code>api/notes.py</code>)</h2>
+<p><code>notes.py</code> est la <b>source unique</b> de tous les chiffres dérivés des notes. Toute correction d'un calcul se fait là, et nulle part ailleurs.</p>
+<h3>Point d'entrée</h3>
+<pre><code>GET /api/evaluations/moyennes/?code_classe=DOR_CP&amp;code_periode=74          (une période)
+GET /api/evaluations/moyennes/?code_classe=DOR_CP&amp;code_annee=2026-2027     (bilan annuel)
+                                              &amp;mle_etudiant=DOR0061         (optionnel : un élève)</code></pre>
+<p>La réponse donne, par élève : moyennes par matière (avec poids, rang dans la matière, appréciation), moyenne générale, total des points, rang (ex æquo : 1, 2, 2, 4), effectif, moyenne de la classe, mention, appréciation, et le profil de la classe (moyennes maximale et minimale, taux de réussite). Les fonctions principales sont <code>calculer_resultats</code> (calcul), <code>classer</code> (rangs, profil) et <code>classer_matieres</code> (rang par matière).</p>
+<h3>Règles de calcul</h3>
+<ul>
+  <li><b>Poids d'une matière</b> : au primaire et au secondaire, coefficient de la grille <code>CoefficientMatiere</code> (école × année × niveau × série) ; au supérieur, <code>Cours.credits</code>. Sans poids, la matière compte 1 (signalé par <code>poids_defaut</code>). Une matière non composée par un élève compte 0.</li>
+  <li><b>Séries</b> (<code>NIVEAUX_AVEC_SERIE</code>) : 4ème et 3ème (troisième langue), 2nde à Terminale (A, C, D, E, TI), Lower et Upper Sixth (Arts, Science), enseignement technique (spécialités du CAP, séries F2 à F5…). Aucune série en 6ème, 5ème ni au primaire.</li>
+  <li><b>Sous-périodes</b> : la moyenne d'un trimestre est la moyenne de ses sous-périodes notées (séquences au secondaire ; mois ou séquences au primaire, selon <code>Etablissement.bulletin_primaire</code>). Les sous-périodes sans notes sont ignorées.</li>
+  <li><b>Primaire</b> : appréciation déduite de la note sur 20 : moins de 10 → NA, moins de 15 → ECA, moins de 18 → A, sinon A+ (<code>appreciation_depuis_note</code>, constantes <code>SEUIL_*</code>).</li>
+  <li><b>Supérieur (LMD)</b> : moyenne d'UE = moyenne de ses ECUE, moyenne du semestre = moyenne des UE, moyenne annuelle = moyenne des semestres ; validation selon la règle de l'école (<code>Etablissement.regle_lmd</code> : compensation, ou au moins 10 dans chaque matière) ; capitalisation des UE acquises ; rattrapage (type d'évaluation qui remplace la note) ; grades A+ à F et MGP sur 4 (<code>GRADES_LMD</code>). Fonction <code>releve_lmd</code>.</li>
+  <li><b>Délibération</b> (<code>deliberer</code>) : avant le bac, ADMIS si la moyenne annuelle atteint le seuil, sinon REDOUBLE ; au supérieur, ADMIS si tous les crédits sont validés, sinon AJOURNE (session normale) ou REDOUBLE (rattrapage). Les décisions saisies par le jury sont conservées.</li>
+</ul>
+<h3>Saisie des notes : fiches et clôture</h3>
+<ul>
+  <li><b>Fiche de notes</b> (<code>FicheNotes</code>) : BROUILLON (l'enseignant saisit) → <code>soumettre/</code> → SOUMIS → <code>valider/</code> → VALIDE, avec report des notes dans <code>Evaluation</code> par <code>importer_fiche</code>. <code>rouvrir/</code> ramène en brouillon. La note est saisie sur le barème de la fiche et convertie sur 20 ; un absent non justifié reçoit 0, un absent justifié est neutralisé (<code>dispense</code>).</li>
+  <li><b>Clôture</b> (<code>ClotureNotes</code>, classe × période) : une période close refuse toute écriture de note (<code>verifier_periode_ouverte</code>) ; la clôture d'un trimestre couvre ses sous-périodes.</li>
+  <li>Chaque modification de note est tracée dans le journal d'audit avec l'ancienne et la nouvelle valeur.</li>
+</ul>
+<h3>Périodes : génération automatique</h3>
+<p><code>generer_sequences(annee, type_etab)</code> crée 2 séquences par trimestre (secondaire, ou primaire au bulletin par compétences) ; <code>generer_mois(annee)</code> crée les mois d'octobre à juin du carnet mensuel du primaire. Les deux sont appelées par les boutons « Générer les séquences / les mois » de la page Paramétrage. Une séquence est reconnue à son libellé « Séquence N » (<code>est_sequence</code>, <code>PREFIXE_SEQUENCE</code>) : <b>ne pas renommer ces périodes</b>.</p>
+
+<h2>4.10 Autres modules métier</h2>
+<table>
+  <tr><th style="width:22%">Module</th><th>Ce qu'il fait</th></tr>
+  <tr><td><code>vie_scolaire.py</code></td><td>Appel par séance (présents par défaut, retards en minutes) et appel journalier par classe (matin / après-midi) ; vue du jour du surveillant général ; justification ; alertes quand les heures d'absence non justifiées de l'année dépassent un seuil (une demi-journée = 4 h).</td></tr>
+  <tr><td><code>horaires.py</code></td><td>Pauses de l'emploi du temps, par école (une pause sans jour vaut pour toute la semaine). Contrôle dans les deux sens : un cours ne peut pas être posé sur une pause, ni une pause sur un cours. Au primaire et au secondaire, un seul emploi du temps par classe et par année (cours « Année entière », <code>semestre = 'AN'</code>) ; au supérieur, un par semestre.</td></tr>
+  <tr><td><code>reinscription.py</code></td><td>Propose une classe d'arrivée par élève d'après sa décision (ADMIS → niveau suivant, REDOUBLE → même classe, EXCLU → rien), puis réinscrit en une transaction et facture au tarif du niveau (<code>Frais</code> de type REINSCRIPTION). Relançable sans doublon.</td></tr>
+  <tr><td><code>imports.py</code></td><td><code>BaseImporter</code> lit un fichier CSV ou Excel, valide chaque ligne et produit un rapport (lignes créées, mises à jour, rejetées avec la raison). Un importeur par type : <code>IMPORTERS = {'enseignants': …, 'etudiants': …, 'notes': …}</code>.</td></tr>
+  <tr><td><code>cycles.py</code></td><td>Supérieur : vérifie qu'un cycle (BTS, Licence…) accueille la classe choisie à l'inscription.</td></tr>
+</table>
+
+<h2>4.11 Journal d'audit</h2>
+<p><code>log_action(request, action, modele, objet_id, detail)</code> (dans <code>utils.py</code>) écrit une ligne <code>AuditLog</code> avec l'utilisateur, l'école courante, l'adresse IP et l'heure. Actions : LOGIN_SUCCESS, LOGIN_FAILED, CREATE, UPDATE, DELETE, BULK_DELETE, EXPORT_CSV, LOGOUT. Les ViewSets l'appellent automatiquement à chaque écriture. Page « Journal d'audit » (ADMIN, SUPER_ADMIN) : c'est le premier endroit où chercher <b>qui a fait quoi</b> quand une donnée semble anormale.</p>
+
+<h2>4.12 Commandes de gestion</h2>
+<p>Les commandes (<code>api/management/commands/</code>) préparent ou corrigent des données en masse. Convention : <b>aperçu par défaut</b> (tout est calculé puis annulé, un bilan s'affiche), <b>enregistrement avec <code>--appliquer</code></b>. Sauvegarder la base avant toute commande appliquée (§9.5).</p>
+<pre><code>docker compose exec backend python manage.py passer_competences --etab EPBBA              # aperçu
+docker compose exec backend python manage.py passer_competences --etab EPBBA --appliquer  # enregistre</code></pre>
+<p>Les commandes utiles à la maintenance sont listées en annexe (§11.4). Celles dont le nom commence par <code>seed_</code> créent des <b>données fictives</b> pour les démonstrations : ne jamais les lancer sur la base d'un établissement réel.</p>
+
+<!-- ═══════════════════════════════ 5 ═══════════════════════════════ -->
+<h1 id="s5">5. Le frontend (React)</h1>
+
+<h2>5.1 Organisation de <code>frontend/src/</code></h2>
+<table>
+  <tr><th style="width:24%">Dossier / fichier</th><th>Contenu</th></tr>
+  <tr><td><code>main.jsx</code></td><td>Point de départ : charge les polices et les styles, désactive le remplissage automatique des formulaires par le navigateur (<code>utils/sansSaisieAuto.js</code>), affiche <code>App</code>.</td></tr>
+  <tr><td><code>App.jsx</code></td><td>Fournisseurs de contexte et <code>ErrorBoundary</code> (page d'erreur ; recharge automatique quand le navigateur a gardé d'anciens fichiers après une mise à jour).</td></tr>
+  <tr><td><code>routes/AppRoutes.jsx</code></td><td>Toutes les routes : adresse → page, chacune protégée par <code>PrivateRoute</code> (connexion) et <code>RoleGuard</code> (rôle). Le tableau de bord est à <code>/</code>.</td></tr>
+  <tr><td><code>pages/</code></td><td>Une page par écran (38). Liste en annexe §11.3.</td></tr>
+  <tr><td><code>components/</code></td><td>Composants réutilisables : <code>CrudTable</code> (tableau + formulaire), <code>SearchableSelect</code>, <code>GrilleCoefficients</code>, <code>ConfirmModal</code>, <code>ApiState</code> (chargement / erreur), <code>RoleGuard</code>, <code>StatCard</code>…</td></tr>
+  <tr><td><code>layouts/</code></td><td><code>Navbar</code> (bandeau : école, année active, langue, thème, notifications, déconnexion), <code>Sidebar</code> (menu selon le rôle et le type d'école), <code>Layout</code>.</td></tr>
+  <tr><td><code>services/</code></td><td><code>api.js</code> (axios et intercepteurs), <code>endpoints.js</code> (un service par ressource), <code>pdfService.js</code> (tous les PDF), <code>lang.js</code>.</td></tr>
+  <tr><td><code>context/</code></td><td><code>AppContext</code> (utilisateur, langue, thème, année active, notifications toast), <code>NotificationContext</code> (cloche), <code>PdfPreviewContext</code>.</td></tr>
+  <tr><td><code>hooks/</code></td><td><code>useApi</code>, <code>useMutation</code>, <code>useEtablissement</code> (école connectée), <code>useTr</code> (traduction en ligne), <code>useFormValidation</code>, <code>useLocalStorage</code>, <code>useKeyboard</code>.</td></tr>
+  <tr><td><code>i18n/fr.js</code>, <code>en.js</code></td><td>Textes partagés de l'interface, en français et en anglais (mêmes clés dans les deux fichiers).</td></tr>
+  <tr><td><code>utils/</code></td><td><code>roles.js</code> (pages par rôle), <code>etabLabels.js</code> (libellés selon le type d'école : « Élève » / « Étudiant », « Classe » / « Form »…), <code>notes.js</code> (affichage des notes, séries), <code>Auth.js</code> (session), <code>avatar.jsx</code>, <code>placeholders.js</code>.</td></tr>
+</table>
+
+<h2>5.2 Appels à l'API</h2>
+<p><b><code>services/api.js</code></b> crée l'instance axios utilisée partout :</p>
+<ul>
+  <li><code>BASE_URL</code> : adresse de l'API. En développement, <code>http://localhost:8000</code> ; dans le build de démonstration, vide (même serveur que la page, nginx transmet <code>/api</code>). <b>Ne jamais écrire une adresse en dur</b> dans une page : utiliser <code>api</code>, ou <code>BASE_URL</code> + <code>enTetesAuth()</code> pour un <code>fetch</code> (téléchargement de fichiers).</li>
+  <li>Intercepteur de requête : ajoute le jeton (<code>Authorization</code>) et l'école connectée (<code>X-Etablissement-Id</code>, lue dans <code>localStorage.sms_etab</code>).</li>
+  <li>Intercepteur de réponse : sur 401, rafraîchit le jeton une fois et rejoue la requête.</li>
+</ul>
+<p><b><code>services/endpoints.js</code></b> déclare un service par ressource. La fonction <code>crud(base)</code> fournit <code>list, get, create, update, patch, delete, bulkDelete, exportCsv</code> ; on y ajoute les actions particulières :</p>
+<pre><code>export const etudiantService = {
+  ...crud('/api/etudiants'),
+  inscriptions: (id) =&gt; api.get(`/api/etudiants/${id}/inscriptions/`),
+};</code></pre>
+<p><b><code>hooks/useApi.js</code></b> charge des données dans une page :</p>
+<pre><code>const { data, count, loading, error, reload } = useApi(
+  () =&gt; classeService.list({ code_annee: anneeActive?.code_annee, page_size: 50 * page, page: 1 }),
+  [anneeActive, page]                       // recharge quand ces valeurs changent
+);
+const { mutate: creer } = useMutation(useCallback(d =&gt; classeService.create(d), []));</code></pre>
+<p>Le chargement plein écran ne s'affiche qu'au premier appel ; les rechargements suivants gardent la page affichée (recherche et défilement conservés). <code>data</code> contient directement la liste (<code>results</code> de la pagination), <code>count</code> le total.</p>
+
+<h2>5.3 État global</h2>
+<ul>
+  <li><b><code>useApp()</code></b> (<code>AppContext</code>) : <code>user</code>, <code>login</code>, <code>logout</code>, <code>lang</code>, <code>t</code> (textes), <code>theme</code>, <code>toast.success / toast.error</code>, <code>anneeActive</code> (année choisie dans le bandeau : la plupart des listes la filtrent).</li>
+  <li><b><code>useEtablissement()</code></b> : <code>etab</code> (fiche de l'école connectée), <code>typeEtab</code>, <code>systeme</code>. Mise en cache 5 minutes dans <code>localStorage.sms_etab</code>. Le type d'école pilote les libellés (<code>etabLabels</code>) et les pages affichées.</li>
+  <li><b>Changement d'école</b> (SUPER_ADMIN) : <code>Navbar</code> → <code>connectToEtab()</code> enregistre l'école puis recharge <code>/</code>.</li>
+</ul>
+
+<h2>5.4 Le composant <code>CrudTable</code></h2>
+<p>La plupart des pages de gestion sont une <code>CrudTable</code> : titre, recherche, tableau, boutons Ajouter / Modifier / Supprimer, export, et un formulaire en fenêtre. Principales propriétés :</p>
+<table>
+  <tr><th style="width:28%">Propriété</th><th>Rôle</th></tr>
+  <tr><td><code>columns</code></td><td>Colonnes : <code>{ accessor: 'lib_classe', label }</code> ou <code>{ key, label, render: ligne =&gt; JSX, searchValue }</code>.</td></tr>
+  <tr><td><code>data</code>, <code>totalCount</code></td><td>Lignes et nombre total.</td></tr>
+  <tr><td><code>onAdd</code>, <code>onEdit</code>, <code>onDelete</code>, <code>onBulkDelete</code></td><td>Fonctions appelées par les boutons (créer, modifier, supprimer).</td></tr>
+  <tr><td><code>renderForm</code></td><td><code>({ item, onClose, onSave }) =&gt; &lt;Formulaire/&gt;</code> ; <code>item</code> vaut <code>null</code> pour un ajout.</td></tr>
+  <tr><td><code>serverSide</code>, <code>serverPage</code>, <code>serverPages</code>, <code>onServerPage</code>, <code>onServerSearch</code></td><td>Mode serveur : défilement infini et recherche faite par l'API.</td></tr>
+  <tr><td><code>rowKey</code></td><td>Champ unique d'une ligne (imposé si le choix automatique ne convient pas).</td></tr>
+  <tr><td><code>exportCsvUrl</code>, <code>filters</code>, <code>extraHeaderButtons</code></td><td>Export, filtres et boutons supplémentaires au-dessus du tableau.</td></tr>
+</table>
+<div class="note"><b>Règles des tableaux.</b> (1) Pas de boutons de pages : défilement infini dans un cadre de hauteur fixe. En mode serveur, la page parente charge <code>page_size = 50 × page</code> avec <code>page = 1</code> ; <code>onServerPage(n)</code> demande les n premières tranches. (2) Une recherche doit porter sur <b>toutes</b> les données : tableau chargé par tranches = recherche serveur (<code>onServerSearch</code> → <code>?search=</code>, avec des <code>search_fields</code> couvrant les colonnes affichées). (3) La clé de ligne doit être unique (jamais <code>code_classe</code> ou <code>mle_etudiant</code> sur une table qui en contient plusieurs fois). Un exemple complet : <code>pages/Users.jsx</code>.</div>
+<p>Dans les formulaires, utiliser <code>FormField</code> (exporté par <code>CrudTable.jsx</code>) : <code>&lt;FormField label=… name=… type="text|select|textarea|password|searchable" value=… onChange=… options=… required /&gt;</code>.</p>
+
+<h2>5.5 Langues (français / anglais)</h2>
+<p>Aucun texte d'interface n'est écrit en dur.</p>
+<ul>
+  <li>Texte partagé entre plusieurs pages → clé dans <code>i18n/fr.js</code> <b>et</b> <code>i18n/en.js</code>, utilisée par <code>t.section.cle</code>.</li>
+  <li>Texte propre à une page → <code>const tr = useTr();</code> puis <code>tr('Texte', 'Text')</code>.</li>
+  <li>Hors composant React (fichiers <code>utils/</code>, <code>pdfService.js</code>) → <code>getLang()</code> de <code>services/lang.js</code>.</li>
+  <li>Le serveur renvoie des codes (PAYE, MATIN, ADMIS…) que l'interface traduit.</li>
+</ul>
+
+<h2>5.6 Documents PDF (<code>services/pdfService.js</code>)</h2>
+<p>Les PDF sont produits <b>dans le navigateur</b> : une fonction construit du HTML, la bibliothèque html2pdf le photographie (html2canvas) puis l'enregistre en PDF (<code>exportSinglePage(element, nom, { scale, widthMm })</code> ; <code>widthMm: 297</code> pour du paysage). Les chiffres viennent toujours de l'API (<code>/api/evaluations/moyennes/</code>, <code>/releve/</code>) : le PDF n'en calcule aucun.</p>
+<table>
+  <tr><th style="width:34%">Fonction</th><th>Document</th></tr>
+  <tr><td><code>generateBulletin(etudiant, resultat, periode, etab, contexte)</code></td><td>Point d'entrée des bulletins : choisit le modèle selon le type d'école (ci-dessous).</td></tr>
+  <tr><td><code>generateBulletinSecondaire</code></td><td>Bulletin officiel du secondaire (en-tête MINESEC bilingue, groupes de matières, rang et moyenne de classe par matière, profil de la classe, décision).</td></tr>
+  <tr><td><code>generateBulletinCompetences</code></td><td>Primaire, modèle G.S.B.D (A4 portrait, un bulletin par trimestre : deux séquences puis le trimestre avec rang ; sous-matières groupées par domaine et par compétence, <code>COMPETENCES_PRIMAIRE</code>). Écoles dont <code>bulletin_primaire = COMPETENCES</code>.</td></tr>
+  <tr><td><code>generateBulletinPrimaire</code></td><td>Primaire, carnet mensuel (octobre → juin) : années notées par mois et écoles restées au carnet.</td></tr>
+  <tr><td><code>generateReleveSuperieur</code></td><td>Relevé de notes LMD (UE, ECUE, crédits, grades, MGP, décision du jury).</td></tr>
+  <tr><td><code>generateRecu</code>, <code>generateCertificatScolarite</code>, <code>generateListeClasse</code>, <code>exportToPDF</code></td><td>Reçu de paiement, certificat de scolarité (modèle propre au primaire), liste de classe, export d'un élément de page.</td></tr>
+</table>
+<div class="attention"><b>Limites de html2canvas à connaître</b> avant de modifier un PDF : <code>writing-mode</code> n'est pas rendu (écrire un texte vertical avec <code>transform: rotate(-90deg)</code>) ; préférer des tableaux à largeurs fixes (<code>table-layout: fixed</code> + <code>&lt;colgroup&gt;</code>) ; les images doivent être converties en base64 (<code>fetchPhotoBase64</code>). Vérifier chaque changement en générant un vrai bulletin.</div>
+
+<h2>5.7 Styles</h2>
+<p>Styles maison, sans framework CSS : classes <code>sms-*</code> dans <code>styles/custom.css</code> et <code>index.css</code> (<code>sms-card</code>, <code>sms-btn</code>, <code>sms-input</code>, <code>sms-badge</code>, <code>sms-table-wrap</code>…), thème clair / sombre par variables CSS (<code>var(--text-primary)</code>…). Palette ACERFI : <code>#1F3864</code> (bleu foncé), <code>#2E74B5</code> (bleu moyen), <code>#D6E4F0</code> (bleu clair). Icônes Font Awesome (<code>&lt;i className="fas fa-user"&gt;</code>).</p>
+
+<!-- ═══════════════════════════════ 6 ═══════════════════════════════ -->
+<h1 id="s6">6. Les tests automatiques</h1>
+<h2>6.1 Lancer les tests</h2>
+<pre><code>docker compose exec backend python manage.py test api --noinput                      # tout (≈ 6 min)
+docker compose exec backend python manage.py test api.tests.test_notes --noinput      # un fichier
+docker compose exec backend python manage.py test api.tests.test_notes.AppreciationDepuisNoteTest.test_bornes</code></pre>
+<p>Django crée une base de test vide (<code>test_sms</code>), y applique toutes les migrations, puis la supprime. Les tests ne touchent jamais la vraie base. <b>Règle : toute la suite doit passer avant de livrer une correction.</b> Le dossier est un package (<code>api/tests/</code>) : ne pas créer de fichier <code>api/tests.py</code> à côté, il empêcherait tous les tests de se charger.</p>
+
+<h2>6.2 Ce que couvrent les fichiers de tests</h2>
+<table>
+  <tr><th style="width:30%">Fichier</th><th>Sujet</th></tr>
+  <tr><td>test_isolation, test_ecole_courante, test_securite_donnees</td><td>Isolation par école, école courante, accès aux données personnelles.</td></tr>
+  <tr><td>test_permissions, test_enseignant_scope, test_utilisateurs</td><td>Droits par rôle, périmètre des enseignants, comptes.</td></tr>
+  <tr><td>test_connexion</td><td>Limitation des tentatives de connexion.</td></tr>
+  <tr><td>test_notes, test_evaluation, test_primaire, test_bulletin_competences</td><td>Moyennes, rangs, appréciations, délibération, séquences et mois du primaire, bulletin par compétences.</td></tr>
+  <tr><td>test_lmd</td><td>Règles LMD du supérieur (UE, crédits, rattrapage, grades).</td></tr>
+  <tr><td>test_reinscription, test_inscription_cycle, test_section_etablissement, test_technique</td><td>Réinscription, cycles du supérieur, sections, enseignement technique.</td></tr>
+  <tr><td>test_planning_conflicts, test_pauses, test_cours_annuels, test_vie_scolaire</td><td>Emploi du temps, pauses, cours annuels, appel et absences.</td></tr>
+  <tr><td>test_finance, test_paiement_salaire, test_comptages</td><td>Paiements, salaires, comptages du tableau de bord.</td></tr>
+  <tr><td>test_examen_officiel, test_epreuve, test_recherche, test_models, test_views</td><td>Examens, épreuves, recherche, modèles, vues diverses.</td></tr>
+</table>
+
+<h2>6.3 Écrire un test</h2>
+<p>Chaque correction d'erreur devrait s'accompagner d'un test qui échouait avant la correction. Modèle :</p>
+<pre><code>from django.contrib.auth.hashers import make_password
+from django.contrib.auth.models import User
+from django.test import TestCase
+from rest_framework.test import APIClient
+from api.models import Etablissement, Utilisateur
+
+class MonSujetTest(TestCase):
+    def setUp(self):
+        self.ecole = Etablissement.objects.create(code_etab='EC', lib_etab='École', type_etab='PRIMAIRE', actif=True)
+        Utilisateur.objects.create(login='adm', passwd=make_password('x'), role='ADMIN', etablissement=self.ecole)
+        self.client = APIClient()
+        self.client.force_authenticate(user=User.objects.create_user(username='adm', password='x'))
+
+    def test_comportement_attendu(self):
+        r = self.client.get('/api/classes/')
+        self.assertEqual(r.status_code, 200)</code></pre>
+<p>L'utilisateur Django de test doit avoir le même nom que le compte <code>Utilisateur</code> : c'est ainsi que l'API retrouve le rôle et l'école.</p>
+
+<!-- ═══════════════════════════════ 7 ═══════════════════════════════ -->
+<h1 id="s7">7. Recettes : modifier l'application pas à pas</h1>
+
+<h2>7.1 Ajouter un champ à un modèle existant</h2>
+<ol>
+  <li><code>models.py</code> : ajouter le champ, avec une valeur par défaut ou <code>null=True</code> (les lignes existantes doivent rester valides).</li>
+  <li><code>makemigrations api</code>, relire la migration, <code>migrate</code>.</li>
+  <li><code>serializers.py</code> : si le serializer liste ses champs (<code>fields = [...]</code>), ajouter le nouveau ; avec <code>fields = '__all__'</code>, rien à faire.</li>
+  <li>Interface : ajouter le champ au formulaire (<code>FormField</code>) et, si besoin, une colonne au tableau ; textes en français et en anglais.</li>
+  <li>Ajouter un test, lancer toute la suite.</li>
+</ol>
+
+<h2>7.2 Ajouter une nouvelle ressource (modèle, API, page)</h2>
+<ol>
+  <li><b>Modèle</b> dans <code>models.py</code>, avec un champ <code>etablissement</code> si la donnée appartient à une école :
+<pre><code>class Sortie(models.Model):
+    """Sortie pédagogique d'une classe."""
+    code_sortie   = models.AutoField(primary_key=True)
+    code_classe   = models.ForeignKey(Classe, on_delete=models.CASCADE, db_column='code_classe')
+    date_sortie   = models.DateField()
+    lieu          = models.CharField(max_length=100)
+    etablissement = models.ForeignKey('Etablissement', on_delete=models.CASCADE, null=True, blank=True,
+                                      db_column='etablissement_id', related_name='+')
+    class Meta:
+        db_table = 'sortie'</code></pre></li>
+  <li>Migration (<code>makemigrations api</code>, <code>migrate</code>).</li>
+  <li><b>Serializer</b> : <code>class SortieSerializer(serializers.ModelSerializer)</code> avec <code>model = Sortie</code>, <code>fields = '__all__'</code> et, si utile, des champs lisibles (<code>lib_classe = serializers.CharField(source='code_classe.lib_classe', read_only=True)</code>).</li>
+  <li><b>ViewSet</b> : <code>class SortieViewSet(EtablissementFilterMixin, SMSBaseViewSet)</code> avec <code>queryset</code>, <code>serializer_class</code>, <code>search_fields</code>, <code>filterset_fields</code>. Le mixin d'école se place <b>avant</b> <code>SMSBaseViewSet</code>.</li>
+  <li><b>Route</b> dans <code>urls.py</code> : <code>router.register(r'sorties', views.SortieViewSet)</code>.</li>
+  <li><b>Service</b> dans <code>endpoints.js</code> : <code>export const sortieService = crud('/api/sorties');</code></li>
+  <li><b>Page</b> <code>pages/Sorties.jsx</code> sur le modèle de <code>pages/Users.jsx</code> (useApi + CrudTable + formulaire).</li>
+  <li><b>Route et menu</b> : <code>AppRoutes.jsx</code> (<code>&lt;Route path="sorties" element={&lt;RoleGuard page="sorties"&gt;&lt;Sorties/&gt;&lt;/RoleGuard&gt;} /&gt;</code>), entrée <code>{ to: '/sorties', page: 'sorties', label: t.nav.sorties, icon: 'fas fa-bus' }</code> dans <code>layouts/Sidebar.jsx</code>, page autorisée aux rôles voulus dans <code>utils/roles.js</code> ; droits d'écriture dans <code>permissions.py</code> si différents.</li>
+  <li><b>Tests</b> : au minimum, une école ne voit pas les sorties d'une autre (modèle : <code>test_isolation.py</code>).</li>
+</ol>
+
+<h2>7.3 Ajouter une action à une ressource</h2>
+<pre><code>@action(detail=True, methods=['post'], url_path='annuler')      # POST /api/sorties/&lt;id&gt;/annuler/
+def annuler(self, request, pk=None):
+    sortie = self.get_object()          # TOUJOURS : applique l'école et le rôle
+    ...
+    log_action(request, 'UPDATE', 'Sortie', sortie.pk, 'Sortie annulée')
+    return Response({'statut': 'ANNULEE'})</code></pre>
+<p>Côté interface : <code>annuler: (id) =&gt; api.post(`/api/sorties/${id}/annuler/`)</code> dans le service.</p>
+
+<h2>7.4 Modifier une règle de calcul des notes</h2>
+<ol>
+  <li>Repérer la fonction dans <code>notes.py</code> (§4.9) ; ne jamais recalculer dans une vue ou dans l'interface.</li>
+  <li>Écrire d'abord un test qui décrit la nouvelle règle (dans <code>test_notes.py</code>, <code>test_lmd.py</code> ou <code>test_primaire.py</code>).</li>
+  <li>Modifier la fonction, lancer toute la suite (d'anciens tests peuvent décrire l'ancienne règle : les mettre à jour en connaissance de cause).</li>
+  <li>Si la règle change des données enregistrées (ex. appréciation stockée), prévoir une migration de données.</li>
+  <li>Mettre à jour <code>CLAUDE.md</code> §8 et cette documentation.</li>
+</ol>
+
+<h2>7.5 Modifier un bulletin PDF</h2>
+<ol>
+  <li>Trouver la fonction dans <code>pdfService.js</code> (§5.6). Les libellés sont en double (<code>L('Français', 'English')</code>) selon la langue de la classe.</li>
+  <li>Modifier le HTML produit ; respecter les limites de html2canvas.</li>
+  <li>Générer un vrai bulletin depuis la page Bulletins pour une classe francophone et une anglophone, sur une période et sur l'année.</li>
+</ol>
+
+<h2>7.6 Changer les droits d'un rôle</h2>
+<p>Modifier <b>les deux</b> fichiers : <code>frontend/src/utils/roles.js</code> (pages visibles, boutons) et <code>backend/api/permissions.py</code> (écriture réellement autorisée), puis lancer <code>test_permissions.py</code>. Un nouveau rôle s'ajoute aussi à <code>Utilisateur.ROLE_CHOICES</code> (migration), aux libellés (<code>i18n</code>) et à la page Utilisateurs.</p>
+
+<h2>7.7 Écrire une commande de données</h2>
+<p>Créer <code>api/management/commands/ma_commande.py</code> en suivant la convention aperçu / <code>--appliquer</code> :</p>
+<pre><code>class Command(BaseCommand):
+    help = "Ce que fait la commande (aperçu ; --appliquer)."
+    def add_arguments(self, parser):
+        parser.add_argument('--appliquer', action='store_true')
+    def handle(self, *args, **opts):
+        with transaction.atomic():
+            ...                                   # travail + self.stdout.write(bilan)
+            if not opts['appliquer']:
+                transaction.set_rollback(True)    # aperçu : tout est annulé</code></pre>
+
+<!-- ═══════════════════════════════ 8 ═══════════════════════════════ -->
+<h1 id="s8">8. Diagnostiquer et corriger une erreur</h1>
+
+<h2>8.1 Méthode</h2>
+<ol>
+  <li><b>Obtenir un signalement complet</b> : école, compte et rôle utilisés, page, étapes exactes, message affiché, capture de la console du navigateur (F12 → Console) et de l'onglet Réseau (F12 → Network : la requête en rouge, son statut et sa réponse).</li>
+  <li><b>Reproduire</b> sur le poste de développement avec un compte du même rôle et de la même école (le SUPER_ADMIN peut se connecter à l'école concernée).</li>
+  <li><b>Situer l'erreur</b> d'après le statut HTTP de la requête qui échoue :
+    <table>
+      <tr><th style="width:16%">Statut</th><th>Signification</th><th style="width:36%">Où chercher</th></tr>
+      <tr><td>400</td><td>Données refusées par la validation ; le message précise le champ.</td><td><code>serializers.py</code> (méthode <code>validate</code>) ou le formulaire de la page.</td></tr>
+      <tr><td>401</td><td>Pas connecté ou jeton expiré.</td><td>Se reconnecter ; <code>services/api.js</code>.</td></tr>
+      <tr><td>403</td><td>Rôle non autorisé ou donnée d'une autre école.</td><td><code>permissions.py</code>, <code>get_permissions()</code> du ViewSet, <code>mixins.py</code>.</td></tr>
+      <tr><td>404</td><td>Donnée introuvable dans le périmètre (souvent : autre école) ou adresse inexistante.</td><td><code>urls.py</code>, <code>get_queryset()</code>.</td></tr>
+      <tr><td>409</td><td>Suppression bloquée par des données liées.</td><td>Normal : supprimer d'abord les données liées.</td></tr>
+      <tr><td>429</td><td>Connexion bloquée après trop d'échecs.</td><td>§4.6 (déblocage).</td></tr>
+      <tr><td>500</td><td>Erreur du code serveur.</td><td>Logs du backend (trace complète).</td></tr>
+      <tr><td>Pas de requête</td><td>Erreur JavaScript dans la page.</td><td>Console du navigateur, fichier et ligne indiqués.</td></tr>
+    </table></li>
+  <li><b>Lire les logs</b> : <code>docker compose logs --tail 200 backend</code> (développement) ou <code>docker compose -f docker-compose.demo.yml --env-file .env.demo logs --tail 200 backend</code> (établissement). Une erreur 500 y laisse une trace Python dont la dernière ligne <code>File "/app/api/…", line N</code> donne l'endroit exact.</li>
+  <li><b>Vérifier les données</b> : console MySQL, phpMyAdmin ou DBeaver (§3.2), et le journal d'audit (qui a modifié quoi, quand).</li>
+  <li><b>Corriger, écrire un test qui reproduit l'erreur, lancer toute la suite</b>, puis livrer (§10).</li>
+</ol>
+
+<h2>8.2 Problèmes connus et solutions</h2>
+<table>
+  <tr><th style="width:32%">Symptôme</th><th style="width:30%">Cause</th><th>Solution</th></tr>
+  <tr><td><code>failed to connect to the docker API</code></td><td>Docker n'est pas démarré.</td><td>Lancer Docker Desktop (ou <code>systemctl start docker</code>).</td></tr>
+  <tr><td>Modification du code invisible</td><td>Fichiers non détectés dans le conteneur, ou cache du navigateur.</td><td>Vérifier <code>SMS_VITE_POLLING</code>, actualiser (Ctrl+F5).</td></tr>
+  <tr><td>« Une erreur inattendue… reading 'useState' »</td><td>Anciens fichiers en cache après une mise à jour.</td><td>Rechargement automatique prévu ; sinon F5 ou vider le cache.</td></tr>
+  <tr><td>Toutes les pages en 401</td><td>Jetons expirés ou d'une autre installation.</td><td>Se déconnecter, vider le <code>localStorage</code> (F12 → Application), se reconnecter.</td></tr>
+  <tr><td>Erreur MySQL 3780 pendant une migration</td><td>Collations différentes.</td><td>§4.4.</td></tr>
+  <tr><td>Migration à moitié appliquée</td><td>MySQL n'annule pas la structure.</td><td>Compléter à la main, puis <code>migrate --fake</code>.</td></tr>
+  <tr><td>Démonstration : erreur 502</td><td>Le backend redémarre ou a planté.</td><td>Attendre 20 s ; sinon lire ses logs.</td></tr>
+  <tr><td>Démonstration : « Bad Request (400) » sur toute l'application</td><td>Adresse absente de <code>ALLOWED_HOSTS</code>.</td><td>L'ajouter dans <code>.env.demo</code>, relancer <code>up -d</code>.</td></tr>
+  <tr><td>Logos ou photos absents</td><td>Dossier <code>backend/media/</code> non copié sur le serveur.</td><td>Copier le dossier, sans redémarrage.</td></tr>
+  <tr><td>Un compte élève ne voit rien</td><td>Compte non relié à sa fiche.</td><td>Fiche de l'élève → « Compte de connexion » (ou login = matricule).</td></tr>
+  <tr><td>Une liste semble incomplète</td><td>Filtre de l'année active du bandeau, ou recherche locale sur un tableau chargé par tranches.</td><td>Vérifier l'année du bandeau ; recherche serveur (§5.4).</td></tr>
+  <tr><td>Notes impossibles à saisir</td><td>Période close par le conseil de classe.</td><td>Rouvrir la période (page Notes, rôles de gestion des notes).</td></tr>
+</table>
+
+<h2>8.3 Pièges du code à connaître</h2>
+<ul>
+  <li>Une action <code>detail=True</code> qui ne commence pas par <code>self.get_object()</code> laisse lire les données d'une autre école.</li>
+  <li>Un nouveau ViewSet de données d'école sans mixin d'école expose toutes les écoles.</li>
+  <li>Une adresse <code>http://localhost:8000</code> écrite en dur dans une page fonctionne en développement mais casse en établissement.</li>
+  <li>Un calcul de moyenne refait dans l'interface finit par donner des chiffres différents des bulletins.</li>
+  <li>Une période « Séquence N » renommée n'est plus reconnue comme séquence.</li>
+  <li>Un script <code>.sh</code> enregistré avec des fins de ligne Windows (CRLF) empêche le conteneur de démarrer (<code>.gitattributes</code> les force en LF).</li>
+  <li>Un texte d'interface écrit en dur n'est pas traduit en anglais.</li>
+</ul>
+
+<!-- ═══════════════════════════════ 9 ═══════════════════════════════ -->
+<h1 id="s9">9. Déploiement dans les établissements</h1>
+
+<h2>9.1 Principe</h2>
+<p>Chaque établissement pilote reçoit <b>son propre serveur</b>, sur son réseau local, avec la configuration <code>docker-compose.demo.yml</code> : les utilisateurs de l'école ouvrent <code>http://&lt;adresse-du-serveur&gt;:8080</code> depuis n'importe quel poste du réseau. Le serveur contient la base de cette école seulement (§9.4).</p>
+<table>
+  <tr><th>Conteneur</th><th>Rôle</th></tr>
+  <tr><td><code>db</code></td><td>MySQL 8, utilisateur dédié <code>sms</code>, aucun port ouvert vers l'extérieur.</td></tr>
+  <tr><td><code>backend</code></td><td>Django en mode production (<code>DEBUG=False</code>), gunicorn 3 processus ; migrations, cache et fichiers statiques préparés au démarrage.</td></tr>
+  <tr><td><code>web</code></td><td>nginx : interface compilée, transmission de <code>/api</code>, service de <code>/media</code>. Port 8080 (variable <code>HTTP_PORT</code>).</td></tr>
+  <tr><td><code>sauvegarde</code></td><td>Sauvegarde compressée de la base au démarrage puis toutes les 24 h dans <code>backups/demo/</code>, 14 jours conservés.</td></tr>
+</table>
+
+<h2>9.2 Serveur requis</h2>
+<ul>
+  <li>Ordinateur allumé pendant les heures d'utilisation, de préférence avec onduleur : 2 cœurs, 4 Go de mémoire (8 conseillés), 30 Go libres.</li>
+  <li>Linux (Ubuntu Server 22.04 ou 24.04, avec Docker Engine et le plugin Compose) ou Windows 10/11 avec Docker Desktop.</li>
+  <li>Adresse IP fixe sur le réseau de l'école (réservation dans le routeur), port 8080 autorisé dans le pare-feu.</li>
+</ul>
+
+<h2>9.3 Installation pas à pas</h2>
+<ol>
+  <li>Installer Docker et Git, puis récupérer le code :
+<pre><code>git clone https://github.com/LuckyCifer/SMS-Systeme-de-Management-Scolaire-.git sms
+cd sms</code></pre></li>
+  <li>Placer le dump de la base dans <code>docker/mysql-init/01-sms.sql</code> et le dossier des logos et photos dans <code>backend/media/</code>.</li>
+  <li>Créer les secrets : copier <code>.env.demo.example</code> en <code>.env.demo</code> et remplacer chaque valeur par une valeur longue et aléatoire, propre à cette école. Dans <code>ALLOWED_HOSTS</code>, ajouter l'adresse IP du serveur (ex. <code>localhost,127.0.0.1,192.168.1.20</code>).</li>
+  <li>Démarrer :
+<pre><code>docker compose -f docker-compose.demo.yml --env-file .env.demo up -d --build</code></pre></li>
+  <li>Attendre la fin de l'import (<code>… logs -f db</code> jusqu'à « ready for connections »), puis ouvrir <code>http://localhost:8080</code> sur le serveur et <code>http://&lt;IP&gt;:8080</code> depuis un autre poste.</li>
+  <li>Préparer la base de l'école (§9.4), puis vérifier : connexion, tableau de bord, un bulletin, un export, et la présence d'une sauvegarde dans <code>backups/demo/</code>.</li>
+</ol>
+<div class="note"><b>Raccourci.</b> Toutes les commandes de l'établissement commencent par <code>docker compose -f docker-compose.demo.yml --env-file .env.demo</code>. Sous Linux, un alias évite de la retaper : <code>alias sms='docker compose -f docker-compose.demo.yml --env-file .env.demo'</code>, puis <code>sms ps</code>, <code>sms logs -f backend</code>…</div>
+
+<h2>9.4 Préparer la base d'une école</h2>
+<p>Le dump de démonstration contient plusieurs écoles, avec des <b>données fictives</b>. Sur le serveur d'un établissement, il ne doit rester que cet établissement :</p>
+<ol>
+  <li>Lister les écoles : <code>… exec backend python manage.py shell -c "from api.models import Etablissement as E; print(list(E.objects.values_list('code_etab','lib_etab')))"</code></li>
+  <li>Supprimer les autres écoles (aperçu, puis <code>--appliquer</code>) : <code>… exec backend python manage.py supprimer_etablissement CODE1 CODE2 …</code></li>
+  <li>Si l'école pilote existe déjà dans la base avec des données fictives (ex. Dorcas), vider ses données en gardant sa fiche (nom, logo, devise) : <code>supprimer_etablissement CODE --donnees-seulement</code>. Si elle n'existe pas, le SUPER_ADMIN la crée dans « Mon établissement / Paramètres ».</li>
+  <li>Changer le mot de passe des comptes SUPER_ADMIN restants, créer le compte ADMIN de l'école, puis laisser l'école saisir ou importer ses données (classes, élèves, enseignants…, page Import CSV/Excel).</li>
+  <li>Primaire : choisir le modèle de bulletin dans Paramètres ; pour le bulletin par compétences, lancer <code>passer_competences --etab CODE --appliquer</code>.</li>
+</ol>
+<div class="attention"><b>Données réelles.</b> Dès qu'une école saisit de vraies données d'élèves : mots de passe forts et différents pour chaque compte, pas de compte <code>Demo2026!</code>, serveur non exposé sur Internet (ou HTTPS, §9.6), sauvegardes copiées régulièrement hors du serveur (clé USB, autre machine).</div>
+
+<h2>9.5 Sauvegardes et restauration</h2>
+<ul>
+  <li>Automatiques : <code>backups/demo/sms_AAAAMMJJ_HHMM.sql.gz</code>, une par jour, 14 jours. Les copier chaque semaine hors du serveur.</li>
+  <li>Manuelle, avant toute mise à jour ou commande appliquée : <code>… restart sauvegarde</code> (elle en fait une immédiatement).</li>
+  <li>Restaurer (remplace toute la base) :
+<pre><code># Linux (guillemets simples : la variable est lue dans le conteneur)
+… exec -T db sh -c 'gunzip | MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql -uroot sms' &lt; backups/demo/sms_AAAAMMJJ_HHMM.sql.gz
+# Windows (Invite de commandes)
+… exec -T db sh -c "gunzip | MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql -uroot sms" &lt; backups\demo\sms_AAAAMMJJ_HHMM.sql.gz</code></pre></li>
+  <li>En développement, sauvegarde manuelle : <code>docker compose exec db sh -c "mysqldump -uroot -psmsroot --single-transaction --routines --triggers --no-tablespaces sms" &gt; backups/sms_date.sql</code>.</li>
+</ul>
+
+<h2>9.6 Sécurité et accès depuis Internet</h2>
+<p>La configuration est en HTTP simple, ce qui convient à un réseau local. Pour un accès depuis Internet, il faut un nom de domaine et HTTPS : placer un reverse-proxy (Caddy ou nginx avec Let's Encrypt) devant le port 8080, puis dans <code>.env.demo</code> passer <code>SECURE_SSL_REDIRECT=True</code>, <code>SECURE_HSTS_SECONDS=31536000</code>, <code>BEHIND_HTTPS_PROXY=True</code> et mettre le domaine dans <code>ALLOWED_HOSTS</code>. Le fichier <code>.env.demo</code> ne doit jamais être publié ni envoyé par messagerie.</p>
+
+<!-- ═══════════════════════════════ 10 ═══════════════════════════════ -->
+<h1 id="s10">10. Mises à jour régulières et gestion des versions</h1>
+
+<h2>10.1 Cycle d'une correction</h2>
+<ol>
+  <li>Partir de la branche principale à jour : <code>git checkout main &amp;&amp; git pull</code>, puis créer une branche : <code>git checkout -b correction-bulletin-rang</code>.</li>
+  <li>Corriger, ajouter un test, lancer <b>toute</b> la suite, vérifier dans l'interface (et compiler le frontend : <code>npx vite build</code>).</li>
+  <li>Commiter en français, un message qui dit ce qui change et pourquoi : <code>git commit -m "fix(bulletin): rang par matière manquant au 2e trimestre"</code>. Préfixes utilisés : <code>feat</code> (fonctionnalité), <code>fix</code> (correction), <code>chore</code> (maintenance), <code>docs</code>.</li>
+  <li>Pousser la branche, ouvrir une pull request vers <code>main</code>, relire le diff, fusionner.</li>
+  <li>Numéroter la version livrée : <code>git tag -a v1.1.0 -m "Corrections retours des écoles pilotes" &amp;&amp; git push --tags</code> (version majeure.mineure.correctif).</li>
+  <li>Noter les changements dans <code>CLAUDE.md</code> et, si un mécanisme change, dans cette documentation.</li>
+</ol>
+<div class="attention"><b>Ne jamais commiter</b> : <code>.env</code>, <code>.env.demo</code>, dumps <code>*.sql</code>, dossier <code>backups/</code>, dossier <code>backend/media/</code> (données personnelles et secrets ; le <code>.gitignore</code> les exclut, vérifier <code>git status</code> avant chaque commit).</div>
+
+<h2>10.2 Installer une mise à jour dans un établissement</h2>
+<ol>
+  <li>Prévenir l'école (quelques minutes d'interruption), de préférence hors des heures de cours.</li>
+  <li>Faire une sauvegarde : <code>… restart sauvegarde</code>, vérifier le nouveau fichier dans <code>backups/demo/</code>.</li>
+  <li>Récupérer la version : <code>git fetch --tags &amp;&amp; git checkout v1.1.0</code> (ou <code>git pull</code> sur <code>main</code>).</li>
+  <li>Reconstruire et redémarrer : <code>… up -d --build</code>. Les migrations s'appliquent seules au démarrage du backend.</li>
+  <li>Vérifier les logs (<code>… logs --tail 50 backend</code>), se connecter, tester la fonction corrigée. Demander aux utilisateurs d'actualiser la page (Ctrl+F5).</li>
+  <li>En cas de problème : revenir à la version précédente (<code>git checkout v1.0.0</code>, <code>up -d --build</code>) et, si une migration a modifié les données, restaurer la sauvegarde.</li>
+</ol>
+
+<h2>10.3 Mettre à jour les dépendances</h2>
+<p>Une à deux fois par an, ou pour une faille de sécurité annoncée. Python : modifier la version dans <code>backend/requirements.txt</code> (versions exactes), reconstruire, lancer toute la suite de tests. JavaScript : <code>npm outdated</code> puis <code>npm install paquet@version</code> dans <code>frontend/</code>, compiler et vérifier les pages principales et les PDF. Une montée de version majeure (Django 6, React 19…) se fait sur une branche dédiée, en lisant les notes de version.</p>
+
+<!-- ═══════════════════════════════ 11 ═══════════════════════════════ -->
+<h1 id="s11">11. Annexes</h1>
+
+<h2>11.1 Glossaire du système scolaire camerounais</h2>
+<table>
+  <tr><th style="width:24%">Terme</th><th>Sens dans l'application</th></tr>
+  <tr><td>Francophone / anglophone / bilingue</td><td>Sous-système de l'école ou de la classe (<code>systeme</code>) ; il change les niveaux, matières, libellés et la langue des bulletins.</td></tr>
+  <tr><td>SIL, CP, CE1… CM2 ; Class 1–6</td><td>Niveaux du primaire francophone et anglophone ; maternelle : PS, MS, GS ; Nursery 1–2. CEP / FSLC : examens de fin de primaire.</td></tr>
+  <tr><td>Séquence, trimestre</td><td>Secondaire (et primaire au bulletin par compétences) : 6 séquences, 2 par trimestre ; la moyenne du trimestre est celle de ses séquences.</td></tr>
+  <tr><td>Série</td><td>Option de la classe qui change les coefficients (A, C, D, E, TI ; Arts, Science ; F2… du technique ; troisième langue en 4ème–3ème).</td></tr>
+  <tr><td>BEPC, Probatoire, Baccalauréat, GCE O/A Level, CAP</td><td>Examens officiels (modèle <code>Examen</code>, types officiels).</td></tr>
+  <tr><td>A+, A, ECA, NA</td><td>Appréciations du primaire : expert, acquis, en cours d'acquisition, non acquis.</td></tr>
+  <tr><td>LMD, UE, ECUE, crédits, MGP</td><td>Supérieur : licence-master-doctorat ; unité d'enseignement et ses éléments constitutifs ; crédits à valider ; moyenne générale pondérée sur 4.</td></tr>
+  <tr><td>Censeur, surveillant général, économe, APEE</td><td>Rôles du secondaire : études et notes, discipline et absences, finances (COMPTABLE), association des parents.</td></tr>
+  <tr><td>Titulaire</td><td>Primaire : maître(sse) qui tient toutes les matières de sa classe.</td></tr>
+</table>
+
+<h2>11.2 Ressources de l'API (<code>/api/&lt;ressource&gt;/</code>)</h2>
+<div class="deux petit">
+<p><b>Référentiels</b> : type-etab, batiments, salles, jours, langues, modules, mentions, type-evaluations, rapports, annees, niveaux-scolaires, periodes, matieres.</p>
+<p><b>Structure</b> : etablissements (dont <code>current/</code>), facultes, departements, specialites, cycles, niveaux, classes, mentions-classes, config-bulletin.</p>
+<p><b>Personnes</b> : etudiants, enseignants, personnel, utilisateurs, tuteurs, etudiant-tuteurs, qualifications.</p>
+<p><b>Finances</b> : pensions, tranches, frais, inscriptions (dont <code>stats/</code>, <code>reinscription/</code>, <code>reinscrire/</code>), frais-inscription, paiements (dont <code>stats/</code>), paiements-salaires, moratoires, factures, factures-detail, rapports-financiers.</p>
+<p><b>Pédagogie</b> : cours, unites-enseignement, coefficients (dont <code>grille/</code>, <code>enregistrer-grille/</code>, <code>copier/</code>), evaluations (dont <code>moyennes/</code>, <code>releve/</code>), fiches-notes (<code>saisir/</code>, <code>soumettre/</code>, <code>valider/</code>, <code>rouvrir/</code>), fiches-notes-detail, clotures-notes, decisions (<code>generer/</code>).</p>
+<p><b>Emploi du temps et présence</b> : planning, pauses, seances (<code>saisir-presences/</code>), absences, appels (<code>feuille/</code>, <code>enregistrer/</code>), vie-scolaire (<code>jour/</code>, <code>justifier/</code>, <code>alertes/</code>), rapports-cours.</p>
+<p><b>Examens et documents</b> : examens, epreuves, convocations, diplomes, cartes-etudiants, stages, lettres-admission, badges-acces, documents-generes, rapports-stat, rapports-assiduite.</p>
+<p><b>Administration</b> : audit ; hors routeur : auth/sms-login, auth/refresh, auth/verify, auth/sms-logout, dashboard/stats, import-csv/&lt;type&gt;, envoi-email.</p>
+</div>
+<p class="petit">Chaque ressource accepte les opérations de §4.5. La liste exacte des paramètres de chaque route est dans Swagger (<code>/api/docs/</code>).</p>
+
+<h2>11.3 Pages de l'interface</h2>
+<table class="petit">
+  <tr><th>Adresse</th><th>Page</th><th>Adresse</th><th>Page</th></tr>
+  <tr><td>/</td><td>Dashboard (tableau de bord)</td><td>/payments</td><td>Payments (paiements)</td></tr>
+  <tr><td>/login</td><td>Login</td><td>/factures</td><td>Factures</td></tr>
+  <tr><td>/students</td><td>Students (élèves)</td><td>/bareme</td><td>Bareme (pensions et tranches)</td></tr>
+  <tr><td>/teachers</td><td>Teachers (enseignants)</td><td>/planning</td><td>Planning (emploi du temps, pauses)</td></tr>
+  <tr><td>/personnel</td><td>Personnel</td><td>/seances</td><td>Seances (cours et présences)</td></tr>
+  <tr><td>/classes</td><td>Classes</td><td>/absences</td><td>Absences</td></tr>
+  <tr><td>/cours</td><td>Cours</td><td>/vie-scolaire</td><td>VieScolaire (appel, alertes)</td></tr>
+  <tr><td>/matieres</td><td>Matieres</td><td>/examens, /epreuves</td><td>Examens, Epreuves</td></tr>
+  <tr><td>/unites-enseignement</td><td>UnitesEnseignement (UE)</td><td>/stages, /cartes</td><td>Stages, CarteEtudiants</td></tr>
+  <tr><td>/coefficients</td><td>Coefficients (grille)</td><td>/rapport-stat</td><td>RapportStat</td></tr>
+  <tr><td>/inscription</td><td>Inscription</td><td>/import-csv</td><td>ImportCsv</td></tr>
+  <tr><td>/reinscription</td><td>Reinscription</td><td>/users</td><td>Users (comptes)</td></tr>
+  <tr><td>/evaluation</td><td>Evaluation (saisie des notes)</td><td>/audit</td><td>Audit (journal)</td></tr>
+  <tr><td>/fiche-notes</td><td>FicheNotes</td><td>/parametrage</td><td>Parametrage (années, périodes, référentiels)</td></tr>
+  <tr><td>/grades</td><td>Grades (moyennes, clôture)</td><td>/parametres</td><td>Parametres (fiche de l'école)</td></tr>
+  <tr><td>/bulletins</td><td>Bulletins PDF</td><td>/mon-dossier</td><td>MonDossier (compte élève)</td></tr>
+  <tr><td>/decisions</td><td>Decisions (délibérations)</td><td>/profile</td><td>Profile (mot de passe)</td></tr>
+</table>
+
+<h2>11.4 Commandes de gestion</h2>
+<table class="petit">
+  <tr><th style="width:30%">Commande</th><th>Usage</th></tr>
+  <tr><td>supprimer_etablissement CODE… [--donnees-seulement]</td><td>Supprime une école et toutes ses données (ou seulement ses données). Irréversible : sauvegarder avant.</td></tr>
+  <tr><td>passer_competences --etab CODE [--annee]</td><td>Passe une école primaire au bulletin par compétences (séquences, grille, cours).</td></tr>
+  <tr><td>preparer_primaire [--annee] [--etab]</td><td>Prépare l'année des écoles primaires (trimestres et mois, niveaux, titulaires, cours reconduits).</td></tr>
+  <tr><td>grille_primaire [--annee] [--etab]</td><td>Complète la grille des coefficients du carnet mensuel et de la maternelle.</td></tr>
+  <tr><td>preparer_lmd [--etab] [--deliberer]</td><td>Supérieur : semestres, UE, crédits ; relance éventuelle des délibérations.</td></tr>
+  <tr><td>cours_annuels</td><td>Passe les cours du primaire et du secondaire en « Année entière ».</td></tr>
+  <tr><td>deduire_niveaux_series</td><td>Déduit niveau et série des classes d'après leur libellé.</td></tr>
+  <tr><td>rattacher_donnees_ecoles</td><td>Rattache à leur école les données sans école.</td></tr>
+  <tr><td>configurer_ltca</td><td>Paramètre le Lycée Technique Charles Atangana (exemple complet de configuration d'un lycée technique).</td></tr>
+  <tr><td>seed_* , completer_notes_superieur</td><td>Données fictives de démonstration (Dorcas, LTCA, Mbouda, ISTA, ISLT…). Jamais sur une base réelle.</td></tr>
+</table>
+<p class="petit">Toutes : aperçu par défaut, <code>--appliquer</code> pour enregistrer ; <code>python manage.py &lt;commande&gt; --help</code> affiche leurs options.</p>
+
+<h2>11.5 Variables du fichier <code>.env.demo</code></h2>
+<table class="petit">
+  <tr><th>Variable</th><th>Contenu</th></tr>
+  <tr><td>MYSQL_ROOT_PASSWORD</td><td>Mot de passe administrateur MySQL (import initial, sauvegardes).</td></tr>
+  <tr><td>MYSQL_PASSWORD</td><td>Mot de passe de l'utilisateur MySQL <code>sms</code> de l'application.</td></tr>
+  <tr><td>SECRET_KEY</td><td>Clé secrète Django (50 caractères aléatoires ou plus). La changer déconnecte tous les utilisateurs.</td></tr>
+  <tr><td>ALLOWED_HOSTS</td><td>Adresses d'accès, séparées par des virgules.</td></tr>
+  <tr><td>HTTP_PORT</td><td>Port de l'application (8080 par défaut).</td></tr>
+</table>
+
+</body>
+</html>
