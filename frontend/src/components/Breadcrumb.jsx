@@ -4,14 +4,18 @@
  */
 import { Link, useLocation } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
+import { useEtablissement } from '../hooks/useEtablissement';
+import { etabLabels } from '../utils/etabLabels';
 
 export default function Breadcrumb() {
-  const { t } = useApp();
+  const { t, lang } = useApp();
+  const { typeEtab, systeme } = useEtablissement();
+  const labels = etabLabels(typeEtab, systeme, lang);
   const location = useLocation();
 
   const ROUTE_MAP = {
     '/':             { label: t.nav.dashboard,    icon: 'fas fa-th-large' },
-    '/students':     { label: t.nav.students,     icon: 'fas fa-user-graduate' },
+    '/students':     { label: labels.studentLabelPlural, icon: 'fas fa-user-graduate' },
     '/teachers':     { label: t.nav.teachers,     icon: 'fas fa-chalkboard-teacher' },
     '/classes':      { label: t.nav.classes,      icon: 'fas fa-door-open' },
     '/cours':        { label: t.nav.courses,      icon: 'fas fa-book-open' },
@@ -33,11 +37,18 @@ export default function Breadcrumb() {
     '/rapport-stat': { label: t.nav.rapportStat,  icon: 'fas fa-chart-bar' },
     '/audit':        { label: t.nav.audit,        icon: 'fas fa-history' },
     '/matieres':    { label: t.nav.matieres,    icon: 'fas fa-book' },
+    '/unites-enseignement': { label: t.nav.unitesEnseignement, icon: 'fas fa-layer-group' },
     '/parametrage': { label: t.nav.parametrage, icon: 'fas fa-cogs' },
     '/parametres':  { label: t.nav.parametres,  icon: 'fas fa-school' },
     '/bareme':      { label: t.nav.bareme,       icon: 'fas fa-coins' },
     '/vie-scolaire': { label: t.nav.vieScolaire, icon: 'fas fa-user-check' },
     '/coefficients': { label: t.nav.coefficients, icon: 'fas fa-balance-scale' },
+    '/bulletins':    { label: t.nav.bulletins,    icon: 'fas fa-file-pdf' },
+    '/personnel':    { label: t.nav.personnel,    icon: 'fas fa-id-badge' },
+    '/epreuves':     { label: t.nav.epreuves,     icon: 'fas fa-file-signature' },
+    '/absences':     { label: t.nav.absences,     icon: 'fas fa-user-times' },
+    '/mon-dossier':  { label: t.nav.monDossier,   icon: 'fas fa-folder-open' },
+    '/import-csv':   { label: t.nav.importCsv,    icon: 'fas fa-file-import' },
   };
 
   const current = ROUTE_MAP[location.pathname];

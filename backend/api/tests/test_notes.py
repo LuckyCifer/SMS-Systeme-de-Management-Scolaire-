@@ -65,7 +65,7 @@ class NotesTestBase(TestCase):
 
 class AppreciationDepuisNoteTest(TestCase):
     def test_bornes(self):
-        cas = {0: 'NA', 9: 'NA', 9.99: 'NA', 10: 'ECA', 14: 'ECA', 14.99: 'ECA', 15: 'A', 20: 'A'}
+        cas = {0: 'NA', 9: 'NA', 9.99: 'NA', 10: 'ECA', 14: 'ECA', 14.99: 'ECA', 15: 'A', 17.99: 'A', 18: 'A+', 20: 'A+'}
         for note, attendu in cas.items():
             self.assertEqual(appreciation_depuis_note(note), attendu, note)
         self.assertIsNone(appreciation_depuis_note(None))

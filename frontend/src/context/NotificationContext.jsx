@@ -15,6 +15,8 @@ export function NotificationProvider({ children }) {
 
   // ── Génère des notifications depuis les données API ───────────────────────
   const fetchNotifications = useCallback(async () => {
+    // Pas de session (page de connexion) : aucune requête, qui ne ferait que des 401.
+    if (!localStorage.getItem('sms_access')) return;
     setLoading(true);
     try {
       const notifs = [];

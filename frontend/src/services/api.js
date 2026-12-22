@@ -90,8 +90,11 @@ api.interceptors.response.use(
   async (error) => {
     const original = error.config;
 
-    // Skip if already retried or not 401
-    if (original._retry || error.response?.status !== 401) {
+    // Pas un 401, déjà retenté, ou endpoint d'authentification (un mauvais mot de passe
+    // à la connexion est une erreur à afficher, pas une session à rafraîchir).
+    const AUTH_ENDPOINTS = ['/api/auth/login/', '/api/auth/sms-login/', '/api/auth/refresh/'];
+    if (!original || original._retry || error.response?.status !== 401
+        || AUTH_ENDPOINTS.some(ep => original.url?.includes(ep))) {
       return Promise.reject(error);
     }
 
@@ -107,16 +110,18 @@ api.interceptors.response.use(
     }
 
     original._retry = true;
-    isRefreshing = true;
 
     const refreshToken = getRefreshToken();
 
     if (!refreshToken) {
       clearTokens();
-      // ← CRITIQUE : NE PAS rediriger ici, laisser le composant gérer
+      // ← CRITIQUE : NE PAS rediriger ici, laisser le composant gérer.
+      // isRefreshing n'est pas levé : sinon toutes les requêtes suivantes attendraient
+      // pour toujours un rafraîchissement qui n'a jamais lieu (connexion bloquée).
       return Promise.reject(error);
     }
 
+    isRefreshing = true;
     try {
       const res = await axios.post(`${BASE_URL}/api/auth/refresh/`, { refresh: refreshToken });
       const newAccess = res.data.access;

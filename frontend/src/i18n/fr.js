@@ -18,6 +18,7 @@ const fr = {
     planning:     'Planning',
     vieScolaire:  'Vie scolaire',
     reinscription: 'Réinscriptions',
+    unitesEnseignement: "Unités d'enseignement",
     coefficients: 'Coefficients',
     users:        'Utilisateurs',
     profile:      'Profil',
@@ -425,6 +426,7 @@ const fr = {
 
   // ── Évaluation par compétences (primaire réformé) ─────────────────────────
   appreciations: {
+    'A+': 'Expert',
     A:   'Acquis',
     ECA: "En cours d'acquisition",
     NA:  'Non acquis',

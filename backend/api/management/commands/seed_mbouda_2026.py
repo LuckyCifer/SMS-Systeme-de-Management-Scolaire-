@@ -477,6 +477,7 @@ class Command(BaseCommand):
                                                 date_evenement=ex.date_examen, lieu='Lycée Bilingue de Mbouda',
                                                 message='Se présenter 30 minutes avant le début de l\'épreuve.', statut='ENVOYEE'))
         Convocation.objects.bulk_create(convocations)
+        Examen.objects.filter(pk__in={c.code_examen_id for c in convocations}).update(convocation_envoyee=True)
         self.bilan.append(f'Examens : {len(examens)} (compositions, BEPC/Probatoire/Bac blancs, GCE mock) ; {len(convocations)} convocations')
 
     def _cartes(self):

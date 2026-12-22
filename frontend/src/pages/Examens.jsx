@@ -14,11 +14,13 @@ import { enseignantService } from '../services/endpoints';
 import { useEtablissement } from '../hooks/useEtablissement';
 
 // Examens officiels et organismes proposés selon le type d'école (primaire : CEP / FSLC du
-// MINEDUB ; secondaire : BEPC, GCE, probatoire, bac, examens du technique). Supérieur : tous.
+// MINEDUB ; secondaire : BEPC, GCE, probatoire, bac, examens du technique). Supérieur : examens
+// internes (partiels, rattrapages) ; le BTS national est organisé par le MINESUP.
 const OFFICIELS_PAR_TYPE = {
   PRIMAIRE:   { types: ['CEP', 'FSLC'], organismes: ['INTERNE', 'MINEDUB'] },
   SECONDAIRE: { types: ['BEPC', 'GCE_O_LEVEL', 'PROBATOIRE', 'BAC', 'GCE_A_LEVEL', 'CAP', 'BT', 'BP'],
                 organismes: ['INTERNE', 'MINESEC', 'OBC', 'GCE_BOARD'] },
+  SUPERIEUR:  { types: [], organismes: ['INTERNE'] },
 };
 
 function Form({ item, onClose, onSave }) {
@@ -48,8 +50,8 @@ function Form({ item, onClose, onSave }) {
 
   useEffect(() => {
     Promise.all([
-      api.get('/api/matieres/?page_size=200'),
-      api.get('/api/classes/?page_size=100'),
+      api.get('/api/matieres/?page_size=5000'),
+      api.get('/api/classes/?page_size=5000'),
       api.get('/api/annees/?page_size=20'),
       api.get('/api/periodes/?page_size=50'),
     ]).then(([m, c, a, p]) => {

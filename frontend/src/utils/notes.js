@@ -8,7 +8,7 @@ import { getLang } from '../services/lang';
 // Texte selon la langue courante (lue à chaque appel : ces aides sont appelées au rendu).
 const tr = (fr, en) => (getLang() === 'en' ? en : fr);
 
-export const APPRECIATION_BADGE = { A: 'badge-success', ECA: 'badge-warning', NA: 'badge-danger' };
+export const APPRECIATION_BADGE = { 'A+': 'badge-primary', A: 'badge-success', ECA: 'badge-warning', NA: 'badge-danger' };
 
 // Séries (miroir de NIVEAUX_AVEC_SERIE dans backend api/notes.py) : troisième langue en
 // 4ème/3ème, série au second cycle ; aucune en 6ème/5ème ni au primaire.
@@ -45,13 +45,14 @@ export const LIB_SERIE = Object.defineProperties({}, Object.fromEntries(
   Object.entries(LIBELLES_SERIE).map(([code, [fr, en]]) => [code, { get: () => tr(fr, en), enumerable: true }])
 ));
 
-// Primaire : 00-09/20 → NA, 10-14/20 → ECA, 15-20/20 → A (même règle que api/notes.py).
+// Primaire : 00-09/20 → NA, 10-14/20 → ECA, 15-17/20 → A, 18-20/20 → A+ (même règle que api/notes.py).
 export const appreciationDepuisNote = note => {
   if (note === null || note === undefined || note === '' || isNaN(Number(note))) return null;
   const n = Number(note);
   if (n < 10) return 'NA';
   if (n < 15) return 'ECA';
-  return 'A';
+  if (n < 18) return 'A';
+  return 'A+';
 };
 
 // « 2e ex æquo » quand plusieurs élèves partagent la même moyenne.

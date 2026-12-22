@@ -167,14 +167,14 @@ export default function Login() {
           )}
 
           {/* Formulaire */}
-          <form onSubmit={handleSubmit}>
+          <form onSubmit={handleSubmit} autoComplete="off">
             <div className="sms-form-group">
               <label className="sms-label">{t.auth?.login || 'Identifiant'}</label>
               <div style={{ position:'relative' }}>
                 <i className="fas fa-user" style={{ position:'absolute', left:12, top:'50%', transform:'translateY(-50%)', color:'var(--text-muted)', fontSize:13 }} />
                 <input className="sms-input" type="text" placeholder={t.auth?.login || 'Identifiant'}
                   value={form.login} onChange={e => setForm({...form, login:e.target.value})}
-                  style={{ paddingLeft:34 }} required autoComplete="username" />
+                  style={{ paddingLeft:34 }} required autoComplete="off" />
               </div>
             </div>
             
@@ -184,7 +184,7 @@ export default function Login() {
                 <i className="fas fa-lock" style={{ position:'absolute', left:12, top:'50%', transform:'translateY(-50%)', color:'var(--text-muted)', fontSize:13 }} />
                 <input className="sms-input" type="password" placeholder="••••••••"
                   value={form.password} onChange={e => setForm({...form, password:e.target.value})}
-                  style={{ paddingLeft:34 }} required autoComplete="current-password" />
+                  style={{ paddingLeft:34 }} required autoComplete="new-password" />
               </div>
             </div>
             

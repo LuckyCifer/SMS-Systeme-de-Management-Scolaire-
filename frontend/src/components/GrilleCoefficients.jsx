@@ -43,10 +43,10 @@ export default function GrilleCoefficients() {
     type_etab: typeEtab, ...(systeme && systeme !== 'BILINGUE' ? { systeme } : {}), page_size: 100,
   }) : Promise.resolve({ data: [] }), [typeEtab, systeme]), [typeEtab, systeme]);
 
-  const { data: matieres } = useApi(useCallback(() => matiereService.list({ page_size: 500 }), []));
+  const { data: matieres } = useApi(useCallback(() => matiereService.list({ page_size: 5000 }), []));
   // Niveaux proposés : ceux où l'école a des classes (un lycée technique ne voit pas la 6ème
   // du général) ; tous les niveaux de son type tant qu'elle n'a aucune classe.
-  const { data: classesEcole } = useApi(useCallback(() => classeService.list({ page_size: 1000 }), []));
+  const { data: classesEcole } = useApi(useCallback(() => classeService.list({ page_size: 50000 }), []));
   const niveauxEcole = new Set((classesEcole || []).map(c => c.niveau_scolaire).filter(Boolean));
   const niveauxProposes = (niveaux || []).filter(n => !niveauxEcole.size || niveauxEcole.has(n.code_niveau));
 

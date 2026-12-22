@@ -30,7 +30,7 @@ const T_STYLE = {
 // T_LABEL is computed inside Payments to support i18n
 const NEEDS_TRANCHE = ['SCOLARITE'];
 
-function Form({ item, onClose, onSave, showSoutenances, isPreBac, labels }) {
+function Form({ item, onClose, onSave, showSoutenances, isPreBac, labels, universitePublique }) {
   const { t } = useApp();
   const [formError, setFormError] = useState('');
   const [annees, setAnnees] = useState([]);
@@ -45,8 +45,8 @@ function Form({ item, onClose, onSave, showSoutenances, isPreBac, labels }) {
   const ALL_TYPES = [
     { value:'SCOLARITE',          label: t.pages.payments.types.scolarite,    sup: false },
     { value:'INSCRIPTION',        label: t.pages.payments.types.inscription,  sup: false },
-    { value:'EXAMEN_BTS',         label: t.pages.payments.types.examenBTS,    sup: true  },
-    { value:'SOUTENANCE_BTS',     label: t.pages.payments.types.soutenanceBTS,sup: true  },
+    { value:'EXAMEN_BTS',         label: t.pages.payments.types.examenBTS,    sup: true, bts: true },
+    { value:'SOUTENANCE_BTS',     label: t.pages.payments.types.soutenanceBTS,sup: true, bts: true },
     { value:'SOUTENANCE_LICENCE', label: t.pages.payments.types.soutenanceLic,sup: true  },
     { value:'SOUTENANCE_MASTER',  label: t.pages.payments.types.soutenanceMas,sup: true  },
     // APEE : contribution parents-enseignants, propre au primaire/secondaire (voir doc
@@ -55,7 +55,9 @@ function Form({ item, onClose, onSave, showSoutenances, isPreBac, labels }) {
     { value:'APEE',            label: t.pages.payments.types.apee,           preBac: true },
     { value:'EXAMEN_OFFICIEL', label: t.pages.payments.types.examenOfficiel },
   ];
-  const TYPES = ALL_TYPES.filter(t => (!t.sup || showSoutenances) && (!t.preBac || isPreBac));
+  // Le BTS n'existe pas dans les universités publiques : ni frais d'examen ni soutenance de BTS.
+  const TYPES = ALL_TYPES.filter(t => (!t.sup || showSoutenances) && (!t.preBac || isPreBac)
+                                      && (!t.bts || !universitePublique) || t.value === item?.type_paiement);
   const [f, setF] = useState({
     type_paiement: item?.type_paiement  || 'SCOLARITE',
     mle_etudiant:  item?.mle_etudiant?.mle_etudiant || item?.mle_etudiant || '',
@@ -170,7 +172,7 @@ const PAGE_SIZE = 30;
 export default function Payments() {
   const { t, toast, user, anneeActive, lang } = useApp();
   const { showPreview } = usePdfPreview();
-  const { typeEtab, systeme } = useEtablissement();
+  const { etab, typeEtab, systeme } = useEtablissement();
   const labels = etabLabels(typeEtab, systeme, lang);
 
   const [showSalaires, setShowSalaires] = useState(false);
@@ -415,6 +417,8 @@ export default function Payments() {
         exportCsvUrl={`/api/paiements/export-csv/${[depFilter && `code_dep=${depFilter}`, spFilter && `code_sp=${spFilter}`].filter(Boolean).join('&') ? '?' + [depFilter && `code_dep=${depFilter}`, spFilter && `code_sp=${spFilter}`].filter(Boolean).join('&') : ''}`}
         filters={
           <div className="flex gap-2 items-center" style={{ flexWrap: 'wrap' }}>
+            {/* Département / spécialité de l'étudiant : supérieur uniquement. */}
+            {labels.isSuperieur && <>
             <select className="sms-input" style={{ height: 34, minWidth: 180, fontSize: 12 }}
               value={depFilter} onChange={e => setDepFilter(e.target.value)}>
               <option value="">{t.common.allDepts}</option>
@@ -425,6 +429,7 @@ export default function Payments() {
               <option value="">{t.common.allSp}</option>
               {filteredSp.map(s => <option key={s.code_sp} value={s.code_sp}>{s.lib_sp}</option>)}
             </select>
+            </>}
             {(depFilter || spFilter) && (
               <button className="sms-btn-icon" onClick={() => { setDepFilter(''); setSpFilter(''); }} title={t.common.reset}>
                 <i className="fas fa-times"></i>
@@ -439,7 +444,8 @@ export default function Payments() {
         onAdd={async (d) => { try { await create(d); toast.success(t.toast.added); reload(); reloadStats(); } catch (e) { toast.error(e.message); } }}
         onEdit={async (d) => { try { await update(d); toast.success(t.toast.updated); reload(); reloadStats(); } catch (e) { toast.error(e.message); } }}
         onDelete={async (d) => { try { await remove(d); toast.success(t.toast.deleted); reload(); reloadStats(); } catch (e) { toast.error(e.message); } }}
-        renderForm={p => <Form {...p} showSoutenances={labels.showSoutenances} isPreBac={labels.isPreBac} labels={labels} />}
+        renderForm={p => <Form {...p} showSoutenances={labels.showSoutenances} isPreBac={labels.isPreBac} labels={labels}
+                               universitePublique={labels.isSuperieur && etab?.statut === 'PUBLIC'} />}
       />
 
       {/* Modal envoi email */}

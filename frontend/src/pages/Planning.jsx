@@ -506,7 +506,7 @@ export default function Planning() {
     [classeFilter, semestreFilter, anneeActive?.code_annee, labels.isSuperieur]
   );
   const { data: classes } = useApi(
-    useCallback(() => classeService.list({ page_size: 200 }), [])
+    useCallback(() => classeService.list({ page_size: 5000 }), [])
   );
 
   const { mutate: create } = useMutation(useCallback(d => planningService.create(d), []));

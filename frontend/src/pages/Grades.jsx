@@ -148,7 +148,7 @@ export default function Grades() {
   const [classeId,  setClasseId]  = useState('');
   const [periodeChoice, setPeriodeChoice] = useState('');
 
-  const { data: classes }  = useApi(useCallback(() => classeService.list({ page_size: 300 }), []));
+  const { data: classes }  = useApi(useCallback(() => classeService.list({ page_size: 5000 }), []));
   const { data: periodes } = useApi(useCallback(() => periodeService.list({ page_size: 200 }), []));
   const { data: etab }     = useApi(useCallback(() => api.get('/api/etablissements/current/').catch(() => ({ data: null })), []));
 
@@ -221,6 +221,7 @@ export default function Grades() {
   // Statistiques : mentions (secondaire/supérieur) ou appréciations générales (primaire).
   const statCards = isPrimaire
     ? [
+        { key: 'A+',  color: 'c-blue',   icon: 'fas fa-star',            label: t.appreciations['A+'] },
         { key: 'A',   color: 'c-green',  icon: 'fas fa-check-circle',    label: t.appreciations.A },
         { key: 'ECA', color: 'c-orange', icon: 'fas fa-hourglass-half',  label: t.appreciations.ECA },
         { key: 'NA',  color: 'c-red',    icon: 'fas fa-times-circle',    label: t.appreciations.NA },

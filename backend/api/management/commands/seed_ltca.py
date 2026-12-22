@@ -443,6 +443,7 @@ class Command(BaseCommand):
             for ex in Examen.objects.filter(etablissement=self.etab, code_annee=self.annee, type_officiel__isnull=False)
             for e in self.repartition[ex.code_classe_id]]
         Convocation.objects.bulk_create(convocations)
+        Examen.objects.filter(pk__in={c.code_examen_id for c in convocations}).update(convocation_envoyee=True)
         self.bilan.append(f'Examens : {len(examens)} (compositions, CAP / probatoire / bac blancs) ; {len(convocations)} convocations')
 
     def _cartes(self):

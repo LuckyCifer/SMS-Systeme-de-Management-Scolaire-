@@ -11,6 +11,10 @@ import '@fontsource/rajdhani/600.css';
 import '@fontsource/rajdhani/700.css';
 import './index.css'
 import App from './App.jsx'
+import { desactiverSaisieAuto } from './utils/sansSaisieAuto'
+
+// Formulaires vides à l'ouverture : pas de remplissage automatique par le navigateur.
+desactiverSaisieAuto()
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

@@ -196,7 +196,7 @@ function RecentActivity() {
 
 // ── Dashboard principal ────────────────────────────────────────────────────────
 export default function Dashboard() {
-  const { t, lang, toast } = useApp();
+  const { t, lang, toast, anneeActive } = useApp();
   const { typeEtab, systeme } = useEtablissement();
   const labels = etabLabels(typeEtab, systeme, lang);
   const role = (JSON.parse(localStorage.getItem('sms_user') || '{}'))?.role || 'USER';
@@ -217,7 +217,9 @@ export default function Dashboard() {
       setLoading(true);
       try {
         // Une seule requête pour tous les KPIs + données graphiques
-        const statsRes = await api.get('/api/dashboard/stats/');
+        // Année active du bandeau : la répartition par niveau porte sur ses inscriptions.
+        const statsRes = await api.get('/api/dashboard/stats/',
+          { params: anneeActive?.code_annee ? { code_annee: anneeActive.code_annee } : {} });
         const s = statsRes.data;
 
         setKpis({
@@ -231,20 +233,19 @@ export default function Dashboard() {
           tauxRecouvrement: s.taux_recouvrement != null ? `${s.taux_recouvrement}%` : '—',
         });
 
-        // Graphique répartition par département (doughnut) — données réelles
+        // Graphique de répartition (doughnut) : par niveau avant le bac, par département au
+        // supérieur (voir DashboardStatsView). Vide : « Aucune donnée » plutôt qu'un chargement.
         const deps = s.repartition_deps || [];
-        if (deps.length > 0) {
-          const COLORS = ['#4caf50','#42a5f5','#ffa726','#ef5350','#ab47bc','#26c6da','#ff7043','#5c6bc0'];
-          setRepartition({
-            labels: deps.map(d => d.lib_dep || d.code_dep),
-            datasets: [{
-              data: deps.map(d => d.nb_et),
-              backgroundColor: COLORS.map(c => `${c}cc`),
-              borderColor: COLORS,
-              borderWidth: 1,
-            }],
-          });
-        }
+        const COLORS = ['#4caf50','#42a5f5','#ffa726','#ef5350','#ab47bc','#26c6da','#ff7043','#5c6bc0'];
+        setRepartition({
+          labels: deps.map(d => d.lib_dep || d.code_dep),
+          datasets: [{
+            data: deps.map(d => d.nb_et),
+            backgroundColor: deps.map((_, i) => `${COLORS[i % COLORS.length]}cc`),
+            borderColor: deps.map((_, i) => COLORS[i % COLORS.length]),
+            borderWidth: 1,
+          }],
+        });
 
         // Graphiques par mois — données réelles depuis le backend
         const today  = new Date();
@@ -319,7 +320,7 @@ export default function Dashboard() {
     };
 
     fetchAll();
-  }, [t, lang]);
+  }, [t, lang, anneeActive?.code_annee]);
 
   // ── KPIs — seulement les chiffres réellement actionnables au premier coup d'œil.
   // Le reste (évaluations, séances, décisions, examens, factures, stages) est accessible
@@ -480,11 +481,17 @@ export default function Dashboard() {
               <div className="sms-card">
                 <div className="sms-card-header">
                   <div className="sms-card-title">
-                    <i className="fas fa-chart-pie"></i> {lang === 'en' ? `Distribution by ${labels.departementLabel}` : `Répartition par ${labels.departementLabel.toLowerCase()}`}
+                    <i className="fas fa-chart-pie"></i> {labels.isPreBac
+                      ? (lang === 'en' ? 'Distribution by level' : 'Répartition par niveau')
+                      : (lang === 'en' ? `Distribution by ${labels.departementLabel}` : `Répartition par ${labels.departementLabel.toLowerCase()}`)}
                   </div>
                 </div>
                 <div className="sms-card-body" style={{ display:'flex', alignItems:'center', gap:20 }}>
-                  {repartition ? (
+                  {repartition && !repartition.labels.length ? (
+                    <div style={{ width:'100%', textAlign:'center', color:'var(--text-muted)', fontSize:13, padding:'20px 0' }}>
+                      {lang === 'en' ? 'No data' : 'Aucune donnée'}
+                    </div>
+                  ) : repartition ? (
                     <>
                       <div style={{ height:190, width:190, flexShrink:0 }}>
                         <Doughnut data={repartition} options={{ ...CHART_OPTS, scales:undefined, cutout:'65%' }} />

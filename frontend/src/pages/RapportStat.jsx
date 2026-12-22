@@ -126,7 +126,7 @@ function Form({ onClose, onGenerate }) {
 
   useEffect(() => {
     Promise.all([
-      api.get('/api/classes/?page_size=200'),
+      api.get('/api/classes/?page_size=5000'),
       api.get('/api/specialites/?page_size=200'),
       api.get('/api/departements/?page_size=100'),
       api.get('/api/facultes/?page_size=100'),
@@ -217,7 +217,7 @@ function FormAssiduite({ onClose, onGenerate }) {
 
   useEffect(() => {
     Promise.all([
-      api.get('/api/classes/?page_size=200'),
+      api.get('/api/classes/?page_size=5000'),
       api.get('/api/specialites/?page_size=200'),
       api.get('/api/departements/?page_size=100'),
       api.get('/api/facultes/?page_size=100'),

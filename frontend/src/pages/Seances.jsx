@@ -182,8 +182,8 @@ function Form({ item, onClose, onSave }) {
 
   useEffect(() => {
     Promise.all([
-      api.get('/api/classes/?page_size=100'),
-      api.get('/api/matieres/?page_size=200'),
+      api.get('/api/classes/?page_size=5000'),
+      api.get('/api/matieres/?page_size=5000'),
       api.get('/api/enseignants/?page_size=200'),
       api.get('/api/annees/?page_size=20'),
     ]).then(([c, m, e, a]) => {
@@ -255,7 +255,9 @@ function Form({ item, onClose, onSave }) {
 
 // ── Page principale ───────────────────────────────────────────────────────────
 export default function Seances() {
-  const { t, toast, anneeActive } = useApp();
+  const { t, toast, anneeActive, lang } = useApp();
+  const { typeEtab, systeme } = useEtablissement();
+  const labels = etabLabels(typeEtab, systeme, lang);
   const [presModal,    setPresModal]    = useState(null);
   const [classeFilter, setClasseFilter] = useState('');
   const [depFilter,    setDepFilter]    = useState('');
@@ -288,7 +290,7 @@ export default function Seances() {
 
   useEffect(() => {
     Promise.all([
-      api.get('/api/classes/?page_size=300'),
+      api.get('/api/classes/?page_size=5000'),
       api.get('/api/departements/?page_size=100'),
       api.get('/api/specialites/?page_size=200'),
     ]).then(([cR, dR, sR]) => {
@@ -383,6 +385,8 @@ export default function Seances() {
         exportCsvUrl={`/api/seances/export-csv/${[classeFilter && `code_classe=${classeFilter}`, depFilter && `code_dep=${depFilter}`, spFilter && `code_sp=${spFilter}`].filter(Boolean).join('&') ? '?' + [classeFilter && `code_classe=${classeFilter}`, depFilter && `code_dep=${depFilter}`, spFilter && `code_sp=${spFilter}`].filter(Boolean).join('&') : ''}`}
         filters={
           <div className="flex gap-2 items-center" style={{ flexWrap: 'wrap' }}>
+            {/* Département / spécialité de l'étudiant : supérieur uniquement. */}
+            {labels.isSuperieur && <>
             <select className="sms-input" style={{ height: 34, minWidth: 180, fontSize: 12 }}
               value={depFilter} onChange={e => setDepFilter(e.target.value)}>
               <option value="">{t.common.allDepts}</option>
@@ -393,6 +397,7 @@ export default function Seances() {
               <option value="">{t.common.allSp}</option>
               {filteredSp.map(s => <option key={s.code_sp} value={s.code_sp}>{s.lib_sp}</option>)}
             </select>
+            </>}
             <select
               className="sms-input"
               style={{ height: 34, minWidth: 160, fontSize: 12 }}

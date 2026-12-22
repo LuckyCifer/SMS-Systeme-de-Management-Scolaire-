@@ -45,7 +45,7 @@ const TYPE_COLORS = {
 
 const EMPTY_ETAB = {
   code_etab: '', lib_etab: '', sigle: '', devise: '', type_etab: 'SUPERIEUR',
-  section: '', statut: 'PRIVE_LAIQUE', systeme: 'FRANCOPHONE',
+  section: '', regle_lmd: 'COMPENSATION', bulletin_primaire: 'CARNET_MENSUEL', statut: 'PRIVE_LAIQUE', systeme: 'FRANCOPHONE',
   region: '', ville: '', adresse: '',
   telephone: '', email: '', site_web: '',
   directeur: '', ministere_tutelle: '',
@@ -337,6 +337,8 @@ function EtabForm({ item, onCancel, onSaved }) {
     devise:              item.devise               || '',
     type_etab:           item.type_etab            || 'SUPERIEUR',
     section:             item.section              || '',
+    regle_lmd:           item.regle_lmd            || 'COMPENSATION',
+    bulletin_primaire:   item.bulletin_primaire    || 'CARNET_MENSUEL',
     statut:              item.statut               || 'PRIVE_LAIQUE',
     systeme:             item.systeme              || 'FRANCOPHONE',
     region:              item.region               || '',
@@ -526,6 +528,28 @@ function EtabForm({ item, onCancel, onSaved }) {
           </div>
           {/* Secondaire : la section (général / technique) se choisit avec l'école ; elle
               détermine les niveaux proposés pour ses classes. */}
+          {/* Supérieur : règle de passage du LMD (api/notes.py, releve_lmd). */}
+          {f.type_etab === 'SUPERIEUR' && (
+            <FormField label={tr('Règle de passage (LMD)', 'Progression rule (LMD)')} name="regle_lmd" type="select"
+              value={f.regle_lmd} onChange={ch}
+              options={[
+                { value: 'COMPENSATION',    label: tr('Compensation : UE à 10 de moyenne, semestre à 10 de moyenne', 'Compensation: UE average of 10, semester average of 10') },
+                { value: 'TOUTES_MATIERES', label: tr('Au moins 10/20 dans chaque matière (sans compensation)', 'At least 10/20 in every subject (no compensation)') },
+              ]}
+              help={tr("Avec « chaque matière », une matière encore sous 10 après le rattrapage fait redoubler l'année.",
+                       'With "every subject", a subject still below 10 after the resit means repeating the year.')} />
+          )}
+          {/* Primaire : modèle du bulletin (pdfService, commande passer_competences). */}
+          {f.type_etab === 'PRIMAIRE' && (
+            <FormField label={tr('Modèle de bulletin', 'Report card model')} name="bulletin_primaire" type="select"
+              value={f.bulletin_primaire} onChange={ch}
+              options={[
+                { value: 'CARNET_MENSUEL', label: tr('Carnet de notes mensuel (octobre → juin)', 'Monthly report book (October → June)') },
+                { value: 'COMPETENCES',    label: tr('Bulletin par compétences (séquences)', 'Competency-based report card (sequences)') },
+              ]}
+              help={tr("Par compétences : notes par séquence, sous-matières groupées par compétence. La commande passer_competences prépare la grille, les séquences et les cours.",
+                       'Competency-based: grades per sequence, sub-subjects grouped by competency. The passer_competences command prepares the grid, sequences and courses.')} />
+          )}
           {f.type_etab === 'SECONDAIRE' && (
             <FormField label={`${tr('Section', 'Section')} *`} name="section" type="select" value={f.section || 'GENERAL'} onChange={ch}
               options={[

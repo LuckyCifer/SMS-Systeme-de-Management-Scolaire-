@@ -1,6 +1,8 @@
 """
 Supérieur : cycle (BTS, Licence, Master…) choisi à l'inscription, cohérent avec la classe
-(classe → niveau interne → cycle) et propre à l'école. Primaire / secondaire : pas de cycle.
+(classe → niveau interne → cycle) et propre à l'école. Le BTS n'est pas obligatoire : un
+étudiant peut entrer directement en Licence dans une classe de niveau 1 ou 2 (api/cycles.py).
+Pas de BTS dans une université publique. Primaire / secondaire : pas de cycle.
 """
 from django.contrib.auth.hashers import make_password
 from django.contrib.auth.models import User
@@ -46,9 +48,33 @@ class InscriptionCycleTest(TestCase):
         self.assertEqual(r.data['lib_cycle'], 'BTS')
 
     def test_classe_d_un_autre_cycle_refusee(self):
-        r = self.inscrire('E1', 'GL1', 'S_LIC')
+        r = self.inscrire('E1', 'GL3', 'S_BTS')   # le BTS ne va pas jusqu'au niveau 3
         self.assertEqual(r.status_code, 400)
-        self.assertIn('BTS', str(r.data))
+        self.assertIn('Licence', str(r.data))
+
+    def test_acces_direct_en_licence(self):
+        r = self.inscrire('E1', 'GL1', 'S_LIC')
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(r.data['lib_cycle'], 'Licence')
+
+    def test_bts_refuse_dans_une_universite_publique(self):
+        Etablissement.objects.filter(pk='SUP').update(statut='PUBLIC')
+        r = self.client.post('/api/cycles/', {'code_cycle': 'S_BTS2', 'lib_cycle': 'Brevet de Technicien Supérieur'})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('universités publiques', str(r.data))
+        self.assertEqual(self.client.post('/api/cycles/', {'code_cycle': 'S_MAS', 'lib_cycle': 'Master'}).status_code, 201)
+
+    def test_reinscription_garde_la_licence(self):
+        from api import reinscription
+        suivante = Annee.objects.create(code_annee='2027-2028', statut='PLANIFIEE')
+        self.assertEqual(self.inscrire('E1', 'GL1', 'S_LIC').status_code, 201)
+        self.assertEqual(self.inscrire('E2', 'GL1').status_code, 201)            # BTS
+        Classe.objects.create(code_classe='GL2', lib_classe='Génie logiciel 2', etablissement=self.sup,
+                              code_niveau=Niveau.objects.create(lib_niveau='Niveau 2', code_cycle=self.bts, etablissement=self.sup))
+        reinscription.reinscrire(self.sup, Annee.objects.get(pk='2026-2027'), suivante,
+                                 [{'mle_etudiant': 'E1', 'code_classe': 'GL2'}, {'mle_etudiant': 'E2', 'code_classe': 'GL2'}], {})
+        cycles = dict(Inscription.objects.filter(code_annee=suivante).values_list('mle_etudiant', 'code_cycle'))
+        self.assertEqual(cycles, {'E1': 'S_LIC', 'E2': 'S_BTS'})
 
     def test_cycle_deduit_de_la_classe(self):
         r = self.inscrire('E2', 'GL3')
@@ -66,6 +92,6 @@ class InscriptionCycleTest(TestCase):
         self.assertIsNone(Inscription.objects.get(mle_etudiant='L1').code_cycle_id)
 
     def test_classes_filtrees_par_cycle(self):
-        r = self.client.get('/api/classes/', {'code_cycle': 'S_LIC'})
-        codes = [c['code_classe'] for c in (r.data['results'] if isinstance(r.data, dict) else r.data)]
-        self.assertEqual(codes, ['GL3'])
+        codes = lambda cycle: sorted(c['code_classe'] for c in self.client.get('/api/classes/', {'code_cycle': cycle}).data['results'])
+        self.assertEqual(codes('S_LIC'), ['GL1', 'GL3'])   # Licence : ses classes et l'accès direct en niveau 1
+        self.assertEqual(codes('S_BTS'), ['GL1'])

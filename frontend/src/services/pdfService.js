@@ -111,15 +111,20 @@ const exportSinglePage = async (el, filename, { scale = 2, widthMm = 210 } = {})
     image:       { type: 'jpeg', quality: 0.98 },
     html2canvas: { scale, useCORS: true, scrollY: 0 },
     pagebreak:   { mode: ['avoid-all'] },
+    // La capture prend la largeur de la page jsPDF : la donner dès maintenant (A4 paysage
+    // = 297 mm), sinon elle est rognée à la largeur d'un A4 portrait.
+    jsPDF:       { unit: 'mm', format: [widthMm, widthMm * 2], orientation: 'portrait' },
   }).from(el);
 
   await worker.toCanvas();
   const canvas   = await worker.get('canvas');
-  const heightMm = (canvas.height * widthMm) / canvas.width;
+  // Arrondi au mm supérieur : une hauteur arrondie par défaut laisse une ligne de pixels
+  // sur une seconde page, blanche.
+  const heightMm = Math.ceil((canvas.height * widthMm) / canvas.width) + 1;
 
   await worker.set({
     filename,
-    jsPDF: { unit: 'mm', format: [widthMm, heightMm], orientation: 'portrait' },
+    jsPDF: { unit: 'mm', format: [widthMm, heightMm], orientation: widthMm > heightMm ? 'landscape' : 'portrait' },
   });
   await worker.toPdf();
   const blob = await worker.outputPdf('blob');
@@ -392,17 +397,18 @@ const generateBulletinSecondaire = async (etudiant, resultat, etabData, ctx) => 
 
 // ── Bulletin du primaire : carnet de notes mensuel ───────────────────────────
 // Reprend le carnet réel des écoles primaires (modèle du Groupe Scolaire Bilingue Dorcas,
-// français et anglais), en paysage sur deux pages :
-//   - page de gauche : une colonne par mois (octobre → juin), une ligne par matière avec son
+// français et anglais), sur une page A4 (les deux pages du carnet l'une sous l'autre) :
+//   - en haut : une colonne par mois (octobre → juin), une ligne par matière avec son
 //     maximum (« Sur » = coefficient × 10) et la note ramenée sur ce maximum, puis total,
 //     moyenne mensuelle sur 20, rang, et la moyenne de chaque trimestre (carnet francophone)
 //     ou la moyenne de la classe, les demi-journées d'ouverture et les absences (anglophone) ;
-//   - page de droite : appréciation A / ECA / NA de chaque mois avec visas du directeur et des
+//   - en dessous : appréciation A / ECA / NA de chaque mois avec visas du directeur et des
 //     parents, décision du conseil des maîtres, groupe, appréciation générale.
 // Le carnet se remplit jusqu'à la période demandée (mois, trimestre ou année). Tous les
 // chiffres viennent de /api/evaluations/moyennes/ (api/notes.py) : la note sur le maximum
 // n'est que la moyenne sur 20 changée d'échelle (moyenne × maximum / 20).
 const APPRECIATIONS_PRIMAIRE = {
+  'A+': { fr: 'Expert',                en: 'Expert' },
   A:   { fr: 'Acquis',                 en: 'Acquired' },
   ECA: { fr: "En cours d'acquisition", en: 'Acquiring' },
   NA:  { fr: 'Non acquis',             en: 'Not acquired' },
@@ -443,7 +449,8 @@ const generateBulletinPrimaire = async (etudiant, resultat, etabData, ctx) => {
   const trimestres = periodes.filter(p => p.code_annee === codeAnnee && !p.periode_parent && p.type_etab === 'PRIMAIRE'
                                           && p.type_periode !== 'EXAMENS_OFFICIELS').sort(parDate);
   const idsTrim = new Set(trimestres.map(t => String(t.code_periode)));
-  const mois = periodes.filter(p => idsTrim.has(String(p.periode_parent))).sort(parDate);
+  const mois = periodes.filter(p => idsTrim.has(String(p.periode_parent)) && !String(p.lib_periode).startsWith('Séquence'))
+    .sort(parDate);
   // Le carnet est rempli jusqu'à la fin de la période demandée (toute l'année au bilan annuel).
   const limite = ctx.code_annee ? '9999' : jour(periode?.date_fin) || '9999';
   const rempli = p => jour(p.date_debut) <= limite;
@@ -544,7 +551,7 @@ const generateBulletinPrimaire = async (etudiant, resultat, etabData, ctx) => {
         &nbsp; ${L("Nom de l'élève", 'Name of Pupil')} : <b>${(etudiant?.nom || '').toUpperCase()} ${etudiant?.prenom || ''}</b></div>
     </div>`;
   const pageGauche = `
-    <div style="width:55%;padding-right:14px;border-right:1px dashed #999;">
+    <div style="padding-bottom:12px;border-bottom:1px dashed #999;">
       ${enteteGauche}
       <table style="width:100%;border-collapse:collapse;">
         <thead><tr>
@@ -601,7 +608,7 @@ const generateBulletinPrimaire = async (etudiant, resultat, etabData, ctx) => {
       </div>
     </div>`;
   const pageDroite = `
-    <div style="width:45%;padding-left:14px;">
+    <div style="padding-top:12px;">
       <div style="display:flex;align-items:center;gap:8px;">
         ${logo ? `<img src="${logo}" style="height:46px;max-width:60px;object-fit:contain;"/>` : ''}
         <div style="flex:1;">
@@ -618,14 +625,477 @@ const generateBulletinPrimaire = async (etudiant, resultat, etabData, ctx) => {
     </div>`;
 
   const html = `
-    <div style="font-family:Arial,sans-serif;color:#111;background:#fff;width:1120px;padding:16px 18px;display:flex;">
+    <div style="font-family:Arial,sans-serif;color:#111;background:#fff;width:760px;padding:16px 18px;">
       ${pageGauche}${pageDroite}
     </div>`;
 
   const el = document.createElement('div');
   el.innerHTML = html;
   document.body.appendChild(el);
-  const result = await exportSinglePage(el, `bulletin_${mle || 'eleve'}.pdf`, { scale: 1.6, widthMm: 297 });
+  const result = await exportSinglePage(el, `bulletin_${mle || 'eleve'}.pdf`, { scale: 1.6 });
+  document.body.removeChild(el);
+  return result;
+};
+
+// ── Primaire : bulletin par compétences (modèle du bulletin du G.S.B.D) ──────────
+// Pour les écoles dont le modèle de bulletin est « par compétences »
+// (Etablissement.bulletin_primaire, commande passer_competences). A4 portrait, un bulletin
+// par trimestre comme le modèle papier : logo et nom de l'école, « Bulletin de notes
+// <sigle> », classe, effectif et année ; sous-matières groupées par domaine (étiquette
+// verticale « Communications », « Mathématique »…) et par compétence, avec leur barème ;
+// colonnes : les deux séquences du trimestre (note sur le barème, appréciation A+ / A /
+// ECA / NA), puis le trimestre (note, appréciation, rang dans la matière) ; en bas : total,
+// moyenne, résultat, position, absences, prochaine rentrée et signatures. Bilan annuel :
+// les trois trimestres puis l'année. Le bulletin se remplit jusqu'à la période demandée ;
+// tous les chiffres viennent de /api/evaluations/moyennes/ (api/notes.py).
+// Groupes du modèle : étiquette du domaine [fr, en], titre de la compétence [fr, en] (vide :
+// pas de ligne de titre), sous-matières. Un groupe sans domaine a son titre sur toute la largeur.
+const COMPETENCES_PRIMAIRE = [
+  { domaine: ['Communications', 'Communication'], titre: null,
+    matieres: ['PRC_EXO', 'PRC_LEC', 'PRC_ECR', 'PRC_ORT', 'PRC_VOC', 'PRC_DIC', 'PRC_GRA', 'PRC_CNJ', 'PRC_PRE'] },
+  { domaine: ['Culture<br/>Vie', 'Culture<br/>& Life'],
+    titre: ['PRATIQUER AU MOINS UNE LANGUE NATIONALE', 'PRACTISE AT LEAST ONE NATIONAL LANGUAGE'], matieres: ['PRC_LCN'] },
+  { domaine: ['Mathé-<br/>matique', 'Mathe-<br/>matics'],
+    titre: ['UTILISER LES NOTIONS DE BASE EN MATHÉMATIQUES', 'USE BASIC NOTIONS OF MATHEMATICS'], matieres: ['PRC_CAL', 'PRC_PRB'] },
+  { domaine: ['Science', 'Science'],
+    titre: ['UTILISER LES NOTIONS DE BASE EN SCIENCES ET TECHNOLOGIE', 'USE BASIC NOTIONS OF SCIENCE AND TECHNOLOGY'],
+    matieres: ['PRC_SVI', 'PRC_SPC', 'PRC_TEC', 'PRC_SAP', 'PRC_EDD'] },
+  { domaine: ['Culture<br/>Géo', 'Culture<br/>& Geo.'], titre: ['PRATIQUER LES VALEURS SOCIALES', 'PRACTISE SOCIAL VALUES'],
+    matieres: ['PRC_HIS', 'PRC_GEO'] },
+  { domaine: ['Civisme', 'Civics'], titre: ['PRATIQUER LES VALEURS CITOYENNES', 'PRACTISE CIVIC VALUES'],
+    matieres: ['PRC_MOR', 'PRC_CIV', 'PRC_DRD', 'PRC_REG'] },
+  { domaine: ['Activités<br/>Artist. et<br/>Entrepr.', 'Arts &<br/>Entre-<br/>preneurship'],
+    titre: ["DÉMONTRER L'AUTONOMIE, L'ESPRIT D'INITIATIVE ET D'ENTREPRENEURIAT", 'DEMONSTRATE AUTONOMY, INITIATIVE AND ENTREPRENEURSHIP'],
+    matieres: ['PRC_ADO', 'PRC_AAP', 'PRC_ACA'] },
+  { domaine: ['TIC', 'ICT'],
+    titre: ["UTILISER LES CONCEPTS DE BASE ET LES OUTILS DES TECHNOLOGIES DE L'INFORMATION ET DE LA COMMUNICATION",
+            'USE BASIC CONCEPTS AND TOOLS OF INFORMATION AND COMMUNICATION TECHNOLOGIES'], matieres: ['PRC_TIT', 'PRC_TIP'] },
+  { domaine: ['E.P.S', 'P.E.'], titre: ['PRATIQUER LES ACTIVITÉS PHYSIQUES ET SPORTIVES', 'PRACTISE PHYSICAL AND SPORTS ACTIVITIES'],
+    matieres: ['PRC_EPS'] },
+  { domaine: null, titre: ['DÉVELOPPER LES ACTIVITÉS ARTISTIQUES', 'DEVELOP ARTISTIC ACTIVITIES'],
+    matieres: ['PRC_DES', 'PRC_MUS', 'PRC_DRA'] },
+];
+// Libellés du modèle (ceux de la base sinon) ; aussi pour les lignes sans note.
+const LIBS_COMPETENCES = { PRC_EXO: 'Expression orale et écrite', PRC_LEC: 'Lecture', PRC_ECR: 'Écriture / Copie',
+  PRC_ORT: 'Orthographe', PRC_VOC: 'Vocabulaire', PRC_DIC: 'Dictée', PRC_GRA: 'Grammaire', PRC_CNJ: 'Conjugaison',
+  PRC_PRE: "Production d'écrits", PRC_LCN: 'L.C.N.', PRC_CAL: 'Calcul rapide', PRC_PRB: 'Problèmes',
+  PRC_SVI: 'Sciences de la vie', PRC_SPC: 'Sciences Phys./Chim.', PRC_TEC: 'Technologie', PRC_SAP: 'Sciences Agro./Psc.',
+  PRC_EDD: "Éd. à l'Env. / Dév. durable", PRC_HIS: 'Histoire', PRC_GEO: 'Géographie', PRC_MOR: 'Éducation morale',
+  PRC_CIV: 'Éducation civique', PRC_DRD: 'Droits et devoirs', PRC_REG: 'Règles et règlements',
+  PRC_ADO: 'Activités domestiques', PRC_AAP: 'Activités agropast.', PRC_ACA: 'Art et création art.',
+  PRC_TIT: 'TIC théorique', PRC_TIP: 'TIC pratique', PRC_EPS: 'E.P.S', PRC_DES: 'Dessin', PRC_MUS: 'Musique / Danse',
+  PRC_DRA: 'Arts dramatiques' };
+
+const generateBulletinCompetences = async (etudiant, resultat, etabData, ctx) => {
+  const { default: api } = await import('./api');
+  const liste = r => r.data?.results ?? r.data ?? [];
+  const mle = etudiant?.mle_etudiant || resultat?.mle_etudiant;
+  const jour = d => String(d || '').slice(0, 10);
+
+  // ── Périodes : trimestres du primaire et leurs séquences ──
+  const [periodes, classe, annees, inscriptions] = await Promise.all([
+    api.get('/api/periodes/', { params: { page_size: 500 } }).then(liste).catch(() => []),
+    api.get(`/api/classes/${ctx.code_classe}/`).then(r => r.data).catch(() => ({})),
+    api.get('/api/annees/', { params: { page_size: 100 } }).then(liste).catch(() => []),
+    api.get(`/api/etudiants/${mle}/inscriptions/`).then(liste).catch(() => []),
+  ]);
+  const parId = id => periodes.find(p => String(p.code_periode) === String(id));
+  const periode = ctx.code_periode ? parId(ctx.code_periode) : null;
+  const codeAnnee = ctx.code_annee || periode?.code_annee || parId(periode?.periode_parent)?.code_annee || '';
+  const parDate = (a, b) => jour(a.date_debut).localeCompare(jour(b.date_debut));
+  const trimestres = periodes.filter(p => p.code_annee === codeAnnee && !p.periode_parent && p.type_etab === 'PRIMAIRE'
+                                          && p.type_periode !== 'EXAMENS_OFFICIELS').sort(parDate);
+  const sequencesDe = t => periodes.filter(p => String(p.periode_parent) === String(t.code_periode)
+                                                && String(p.lib_periode).startsWith('Séquence')).sort(parDate);
+  const numero = p => Number(String(p.lib_periode).match(/\d+/)?.[0]) || 1;
+  // Année notée par mois (avant le passage de l'école aux compétences) : carnet mensuel.
+  if (!trimestres.some(t => sequencesDe(t).length)) return generateBulletinPrimaire(etudiant, resultat, etabData, ctx);
+
+  // Colonnes : les séquences du trimestre puis le trimestre ; au bilan annuel, les
+  // trimestres puis l'année. Une séquence demandée seule remplit son trimestre jusqu'à elle.
+  const annuelDemande = Boolean(ctx.code_annee);
+  const trimestre = annuelDemande ? null
+    : (periode?.periode_parent ? parId(periode.periode_parent) : periode) || trimestres[0];
+  const en = n => `${n}${({ 1: 'st', 2: 'nd', 3: 'rd' })[n] || 'th'}`;
+  const sous = annuelDemande
+    ? trimestres.map((t, i) => ({ p: t, lib: [`${i ? `${i + 1}ème` : '1er'} Trimestre`, `${en(i + 1)} Term`] }))
+    : sequencesDe(trimestre).map(s => {
+        const n = numero(s);
+        return { p: s, lib: [`${n === 1 ? '1ère' : `${n}ème`} Séquence`, `${en(n)} Sequence`] };
+      });
+  const iTrim = trimestres.indexOf(trimestre);
+  const principal = annuelDemande ? { lib: ['Année', 'Year'] }
+    : { p: trimestre, lib: [`${iTrim ? `${iTrim + 1}ème` : '1er'} Trimestre`, `${en(iTrim + 1)} Term`] };
+  const limite = annuelDemande ? '9999' : jour(periode?.date_fin) || '9999';
+  // Bilan annuel : un trimestre pas encore commencé reste vide.
+  const aujourdhui = new Date().toISOString().slice(0, 10);
+  const rempli = c => jour(c.p.date_debut) <= (annuelDemande ? aujourdhui : limite);
+
+  const moyennes = params => api.get('/api/evaluations/moyennes/', { params: { code_classe: ctx.code_classe, mle_etudiant: mle, ...params } })
+    .then(r => r.data?.[0] || null).catch(() => null);
+  const assiduite = (debut, fin) => api.get(`/api/etudiants/${mle}/assiduite/`, { params: { debut, fin } })
+    .then(r => r.data).catch(() => null);
+  const borne = (a, b) => [jour(a.date_debut), jour(b.date_fin)];
+  const [resSous, absSous, resPrincipal, absPrincipal] = await Promise.all([
+    Promise.all(sous.map(c => rempli(c) ? moyennes({ code_periode: c.p.code_periode }) : null)),
+    Promise.all(sous.map(c => rempli(c) ? assiduite(...borne(c.p, c.p)) : null)),
+    annuelDemande ? resultat || moyennes({ code_annee: codeAnnee })
+      : (jour(trimestre.date_fin) <= limite || jour(periode?.date_fin) === jour(trimestre.date_fin)
+          ? moyennes({ code_periode: trimestre.code_periode }) : null),
+    annuelDemande ? (trimestres.length ? assiduite(...borne(trimestres[0], trimestres[trimestres.length - 1])) : null)
+      : (jour(trimestre.date_fin) <= limite ? assiduite(...borne(trimestre, trimestre)) : null),
+  ]);
+  const coefsGrille = (codeAnnee && classe?.niveau_scolaire)
+    ? await api.get('/api/coefficients/', { params: { code_annee: codeAnnee, niveau_scolaire: classe.niveau_scolaire,
+        serie: '', page_size: 500 } })
+      .then(r => Object.fromEntries(liste(r).map(c => [c.code_matiere?.code_matiere || c.code_matiere, c.coef]))).catch(() => ({}))
+    : {};
+  const decision = annuelDemande
+    ? await api.get('/api/decisions/', { params: { mle_etudiant: mle, code_annee: codeAnnee } }).then(r => liste(r)[0]).catch(() => null)
+    : null;
+  const anneeDe = i => i.code_annee?.code_annee || i.code_annee;
+  const suivante = inscriptions.filter(i => anneeDe(i) > codeAnnee).sort((a, b) => anneeDe(a).localeCompare(anneeDe(b)))[0];
+  // Prochaine rentrée : début du trimestre suivant, ou de l'année suivante.
+  const apres = annuelDemande ? null : trimestres[iTrim + 1];
+  const anneeSuivante = annees.filter(a => a.code_annee > codeAnnee).sort((a, b) => a.code_annee.localeCompare(b.code_annee))[0];
+  const rentree = apres?.date_debut || anneeSuivante?.date_deb;
+
+  // ── Langue : celle de la classe ──
+  const anglo = classe?.systeme === 'ANGLOPHONE' || (!classe?.systeme && etabData?.systeme === 'ANGLOPHONE');
+  const L = (fr, en) => (anglo ? en : fr);
+  const LL = paire => (paire ? paire[anglo ? 1 : 0] : '');
+  const virgule = s => (anglo ? s : s.replace('.', ','));
+  const nombre = v => (v === null || v === undefined || v === '') ? '' : virgule(String(Math.round(Number(v) * 100) / 100));
+  const fmt = v => (v === null || v === undefined || v === '') ? '' : virgule(Number(v).toFixed(2));
+  const rangTxt = (r, eff) => r ? `${String(r).padStart(2, '0')}${anglo ? '' : 'e'}${eff ? `/${eff}` : ''}` : '';
+
+  // ── Matières : compétences du modèle, puis les autres matières notées ──
+  const resultats = [...resSous, resPrincipal];
+  const libelles = new Map();
+  resultats.flatMap(r => r?.matieres || []).forEach(m => libelles.set(m.code_matiere, m.lib_matiere));
+  const dansModele = new Set(COMPETENCES_PRIMAIRE.flatMap(g => g.matieres));
+  const autres = [...libelles.keys()].filter(c => !dansModele.has(c)).sort((a, b) => libelles.get(a).localeCompare(libelles.get(b)));
+  // Les compétences du modèle ne s'affichent que pour une classe qui suit ce programme ; une
+  // classe anglophone ou de maternelle n'a que ses propres matières.
+  const suitProgramme = [...Object.keys(coefsGrille), ...libelles.keys()].some(c => dansModele.has(c));
+  const groupes = [
+    ...(suitProgramme ? COMPETENCES_PRIMAIRE : []),
+    ...(autres.length ? [{ domaine: null, titre: suitProgramme ? ['AUTRES MATIÈRES', 'OTHER SUBJECTS'] : ['MATIÈRES', 'SUBJECTS'],
+                           matieres: autres }] : []),
+  ];
+  const libDe = code => (anglo ? libelles.get(code) : null) || LIBS_COMPETENCES[code] || libelles.get(code) || code;
+  const bar = code => (coefsGrille[code] ? coefsGrille[code] * 10 : null);
+  const matDe = (res, code) => res?.matieres?.find(x => x.code_matiere === code);
+  const surBar = (res, code) => {
+    const m = matDe(res, code);
+    return m?.moyenne === null || m?.moyenne === undefined || !bar(code) ? '' : nombre(m.moyenne * bar(code) / 20);
+  };
+  const totalBar = groupes.reduce((s, g) => s + g.matieres.reduce((t, c) => t + (bar(c) || 0), 0), 0);
+  const totalDe = res => {
+    if (res?.total_points === undefined || res?.total_points === null) return '';
+    const max = (res.total_poids || 0) * 10;
+    return nombre(res.total_points / 2) + (max && max !== totalBar ? `<span style="font-weight:400;font-size:7px;">/${max}</span>` : '');
+  };
+  const resultatDe = res => res?.moyenne_generale === null || res?.moyenne_generale === undefined ? ''
+    : res.moyenne_generale >= 10 ? L('ADMIS(E)', 'PASSED') : L('ÉCHOUÉ(E)', 'FAILED');
+  const decisionAnnuelle = { ADMIS: L('ADMIS(E)', 'PROMOTED'), REDOUBLE: L('REDOUBLE', 'REPEATS'), EXCLU: L('EXCLU(E)', 'DISMISSED') };
+  const absencesDe = a => a ? (a.demi_journees_justifiees || 0) + (a.demi_journees_non_justifiees || 0) : '';
+
+  // ── Tableau (couleurs du modèle : bleu nuit et bleu clair) ──
+  const NUIT = '#1F3864', CLAIR = '#c9daf8';
+  const B = `border:1px solid ${NUIT};`;
+  const th = `${B}padding:3px 2px;font-size:9px;text-align:center;background:${CLAIR};color:${NUIT};font-weight:700;`;
+  const td = `${B}padding:1px 3px;font-size:9.5px;text-align:center;height:15px;color:#111;white-space:nowrap;overflow:hidden;`;
+  const tdLib = `${td}text-align:left;font-weight:600;color:${NUIT};`;
+  const LARGEUR = 724, L_DOM = 32, L_MAT = 168, L_BAR = 30, L_RANG = 34;
+  const nbCellules = (sous.length + 1) * 2;
+  const lCell = Math.floor((LARGEUR - L_DOM - L_MAT - L_BAR - L_RANG) / nbCellules);
+  const colgroup = `<colgroup><col style="width:${L_DOM}px"/><col style="width:${L_MAT}px"/><col style="width:${L_BAR}px"/>
+    ${Array.from({ length: nbCellules }, (_, i) => `<col style="width:${i % 2 ? lCell + 8 : lCell - 8}px"/>`).join('')}
+    <col style="width:${L_RANG}px"/></colgroup>`;
+  const nbCol = 3 + nbCellules + 1;
+  // Étiquette du domaine écrite de bas en haut (html2canvas ignore writing-mode : rotation).
+  const vertical = texte => `<div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-90deg);
+      font-size:8.5px;font-weight:700;color:${NUIT};white-space:nowrap;line-height:1.05;text-align:center;">${texte}</div>`;
+  const celluleSous = (res, code, i) => rempli(sous[i])
+    ? `<td style="${td}">${surBar(res, code)}</td><td style="${td}">${matDe(res, code)?.appreciation || ''}</td>`
+    : `<td style="${td}"></td><td style="${td}"></td>`;
+  const lignesMatiere = (code, avecDomaine) => `
+      <td ${avecDomaine ? '' : 'colspan="2"'} style="${tdLib}">${libDe(code)}</td>
+      <td style="${td}font-weight:700;color:${NUIT};">${bar(code) ?? ''}</td>
+      ${sous.map((c, i) => celluleSous(resSous[i], code, i)).join('')}
+      <td style="${td}font-weight:700;">${surBar(resPrincipal, code)}</td>
+      <td style="${td}">${matDe(resPrincipal, code)?.appreciation || ''}</td>
+      <td style="${td}">${rangTxt(matDe(resPrincipal, code)?.rang)}</td>`;
+
+  let corps = '';
+  groupes.forEach(g => {
+    const n = g.matieres.length + (g.titre ? 1 : 0);
+    if (g.domaine) {
+      const premiere = g.titre
+        ? `<td colspan="${nbCol - 1}" style="${th}text-align:left;padding-left:6px;">${LL(g.titre)}</td>`
+        : lignesMatiere(g.matieres[0], true);
+      corps += `<tr><td rowspan="${n}" style="${B}background:#fff;padding:0;position:relative;">${vertical(LL(g.domaine))}</td>${premiere}</tr>`;
+      (g.titre ? g.matieres : g.matieres.slice(1)).forEach(code => { corps += `<tr>${lignesMatiere(code, true)}</tr>`; });
+    } else {
+      corps += `<tr><td colspan="${nbCol}" style="${th}text-align:left;padding-left:6px;">${LL(g.titre)}</td></tr>`;
+      g.matieres.forEach(code => { corps += `<tr>${lignesMatiere(code, false)}</tr>`; });
+    }
+  });
+  corps += `<tr><td colspan="2" style="${tdLib}">ATTITUDE</td><td style="${td}"></td>
+    ${Array.from({ length: nbCellules + 1 }, () => `<td style="${td}"></td>`).join('')}</tr>`;
+  // Lignes du bas : libellé centré, puis une case par colonne de période.
+  const ligneBas = (lib, barTxt, f, principalTxt) => `<tr>
+      <td colspan="2" style="${td}font-weight:700;color:${NUIT};">${lib}</td>
+      <td style="${td}font-weight:700;color:${NUIT};">${barTxt ?? ''}</td>
+      ${sous.map((c, i) => `<td colspan="2" style="${td}font-weight:700;">${rempli(c) ? (f(resSous[i], absSous[i]) ?? '') : ''}</td>`).join('')}
+      <td colspan="3" style="${td}font-weight:700;">${principalTxt ?? ''}</td></tr>`;
+  const eff = r => r?.effectif;
+  corps += ligneBas('TOTAL', totalBar || '', res => totalDe(res), totalDe(resPrincipal));
+  corps += ligneBas(L('MOYENNE', 'AVERAGE'), 20, res => fmt(res?.moyenne_generale), fmt(resPrincipal?.moyenne_generale));
+  corps += ligneBas(L('RÉSULT.', 'RESULT'), '', res => resultatDe(res),
+    decision ? decisionAnnuelle[decision.resultat] || decision.resultat : resultatDe(resPrincipal));
+  corps += ligneBas('POSITION', '', res => rangTxt(res?.rang, eff(res)), rangTxt(resPrincipal?.rang, eff(resPrincipal)));
+  corps += ligneBas('ABSENCES', '', (res, a) => absencesDe(a), absencesDe(absPrincipal));
+  const ligneLarge = (lib, contenu, hauteur) => `<tr><td colspan="3" style="${td}font-weight:700;color:${NUIT};height:${hauteur}px;">${lib}</td>
+      <td colspan="${nbCellules + 1}" style="${td}text-align:left;padding-left:8px;font-weight:700;">${contenu || ''}</td></tr>`;
+  const dateRentree = rentree ? new Date(rentree).toLocaleDateString(anglo ? 'en-GB' : 'fr-FR') : '';
+  corps += ligneLarge(L('PROCHAINE RENTRÉE', 'NEXT TERM BEGINS'), dateRentree
+    + (annuelDemande && decision?.resultat === 'ADMIS' && suivante ? ` — ${L('Admis(e) en', 'Promoted to')} ${suivante.lib_classe || ''}` : ''), 17);
+  corps += ligneLarge(L('SIGNATURE DES PARENTS', 'SIGNATURE OF PARENTS'), '', 24);
+  corps += ligneLarge(L("SIGNATURE DE L'ENSEIGNANT", 'SIGNATURE OF TEACHER'),
+    `<span style="font-weight:400;font-size:8.5px;">${classe?.nom_titulaire || ''}</span>`, 24);
+
+  const entete = `
+    <thead>
+      <tr>
+        <th rowspan="2" colspan="2" style="${th}font-size:10px;">${L('DÉPARTEMENT ENSEIGNANT', 'TEACHING DEPARTMENT')}</th>
+        <th rowspan="2" style="${th}">${L('Bar.', 'Max')}</th>
+        ${sous.map(c => `<th colspan="2" style="${th}font-size:10px;">${LL(c.lib)}</th>`).join('')}
+        <th colspan="3" style="${th}font-size:10px;">${LL(principal.lib)}</th>
+      </tr>
+      <tr>${sous.map(() => `<th style="${th}">Note</th><th style="${th}">${L('Appréciations', 'Remarks')}</th>`).join('')}
+        <th style="${th}">Note</th><th style="${th}">${L('Appréciations', 'Remarks')}</th><th style="${th}">${L('Rang', 'Rank')}</th></tr>
+    </thead>`;
+
+  // ── En-tête du modèle : logo, nom de l'école, sigle, titre ──
+  const logo = etabData?.logo ? await fetchPhotoBase64(etabData.logo) : null;
+  const sigle = etabData?.sigle || '';
+  const effectif = resultats.find(r => r?.effectif)?.effectif || '';
+  const [annee1, annee2] = codeAnnee.split('-');
+  const nomEleve = `${(etudiant?.nom || '').toUpperCase()} ${etudiant?.prenom || ''}`.trim();
+  const html = `
+    <div style="font-family:Arial,sans-serif;color:#111;background:#fff;width:${LARGEUR}px;padding:16px 18px;">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <div style="width:110px;">${logo ? `<img src="${logo}" style="height:84px;max-width:108px;object-fit:contain;"/>` : ''}</div>
+        <div style="flex:1;text-align:center;color:${NUIT};">
+          <div style="font-size:20px;font-weight:800;text-transform:uppercase;line-height:1.15;">${etabData?.lib_etab || ''}</div>
+          ${sigle ? `<div style="font-size:18px;font-weight:800;">(${sigle})</div>` : ''}
+          ${etabData?.devise ? `<div style="font-size:8.5px;font-style:italic;">${etabData.devise}</div>` : ''}
+          <div style="font-size:18px;font-weight:800;margin-top:5px;">${L('Bulletin de notes', 'Report card')} ${sigle}</div>
+        </div>
+        <div style="width:110px;"></div>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:flex-end;margin:8px 0 3px;color:${NUIT};font-weight:700;font-size:11px;">
+        <span style="font-size:16px;color:#2E74B5;">${classe?.lib_classe || etudiant?.lib_classe || ''}</span>
+        <span>${L('EFFECTIF', 'ENROLMENT')} : ${effectif}</span>
+        <span>${L('ANNÉE SCOLAIRE', 'SCHOOL YEAR')} ${annee1 || ''} / ${annee2 || ''}</span>
+      </div>
+      <div style="display:flex;gap:24px;font-size:10.5px;color:${NUIT};margin-bottom:5px;">
+        <span>${L("Nom de l'élève", 'Name of pupil')} : <b style="color:#111;">${nomEleve}</b></span>
+        <span>${L('Matricule', 'Reg. No.')} : <b style="color:#111;">${mle || ''}</b></span>
+      </div>
+      <table style="width:${LARGEUR}px;border-collapse:collapse;table-layout:fixed;border:2px solid ${NUIT};">
+        ${colgroup}${entete}<tbody>${corps}</tbody></table>
+      <table style="width:${LARGEUR}px;border-collapse:collapse;border:2px solid ${NUIT};border-top:none;">
+        <tr><td style="${B}width:${L_DOM + L_MAT + L_BAR}px;height:70px;text-align:center;font-weight:700;font-size:9.5px;color:${NUIT};">
+          ${L("SIGNATURE DU CHEF D'ÉTABLISSEMENT", 'SIGNATURE OF HEAD TEACHER')}</td>
+          <td style="${B}vertical-align:bottom;padding:4px 8px;font-size:9px;">${etabData?.directeur || ''}</td></tr>
+      </table>
+      <div style="font-size:7.5px;color:#444;margin-top:3px;">
+        ${L('Appréciations', 'Remarks')} : A+ ${L('Expert', 'Expert')} (18-20) · A ${L('Acquis', 'Acquired')} (15-17)
+        · ECA ${L("En cours d'acquisition", 'Acquiring')} (10-14) · NA ${L('Non acquis', 'Not acquired')} (0-9)</div>
+    </div>`;
+
+  const el = document.createElement('div');
+  el.innerHTML = html;
+  document.body.appendChild(el);
+  const result = await exportSinglePage(el, `bulletin_${mle || 'eleve'}.pdf`, { scale: 1.8 });
+  document.body.removeChild(el);
+  return result;
+};
+
+// ── Supérieur : relevé de notes LMD (modèle du relevé d'ESMATA) ────────────────
+// En-tête République du Cameroun / MINESUP et école, identité bilingue (domaine, mention,
+// parcours, niveau), puis pour chaque semestre les UE et leurs éléments constitutifs (ECUE)
+// avec moyenne, crédits, grade et année, la synthèse du semestre (crédits validés sur 30,
+// moyenne semestrielle, grade, MGP sur 4), et le bilan annuel avec la décision du jury.
+// Tous les chiffres viennent de /api/evaluations/releve/ (notes.releve_lmd). Une période
+// (semestre) choisie limite le relevé à ce semestre.
+// Cycle d'après son libellé (les codes diffèrent d'une école à l'autre : BTS, CYC_BTS…) :
+// [motif, sigle du niveau, intitulé anglais, intitulé français].
+const CYCLES_LMD = [[/bts|brevet/i, 'BTS', 'HIGHER NATIONAL DIPLOMA', 'BREVET DE TECHNICIEN SUPÉRIEUR'],
+                    [/licence|bachelor|\bL[1-3]\b/i, 'Licence', "BACHELOR'S DEGREE", 'LICENCE'],
+                    [/master|\bM[12]\b/i, 'Master', "MASTER'S DEGREE", 'MASTER']];
+const DECISIONS_JURY = {
+  ADMIS: ['ADMIS(E)', 'PASSED'], AJOURNE: ['AJOURNÉ(E)', 'FAILED'], REDOUBLE: ['REDOUBLE', 'REPEATS'],
+  EXCLU: ['EXCLU(E)', 'DISMISSED'],
+};
+
+const generateReleveSuperieur = async (etudiant, etabData, ctx) => {
+  const { default: api } = await import('./api');
+  const liste = r => r.data?.results ?? r.data ?? [];
+  const mle = etudiant?.mle_etudiant;
+  const periodes = ctx.code_periode ? await api.get('/api/periodes/', { params: { page_size: 500 } }).then(liste).catch(() => []) : [];
+  const periode = periodes.find(p => String(p.code_periode) === String(ctx.code_periode));
+  const codeAnnee = ctx.code_annee || periode?.code_annee || '';
+  const [classe, releves, decisions, inscriptions] = await Promise.all([
+    api.get(`/api/classes/${ctx.code_classe}/`).then(r => r.data).catch(() => ({})),
+    api.get('/api/evaluations/releve/', { params: { code_classe: ctx.code_classe, code_annee: codeAnnee, mle_etudiant: mle } })
+      .then(r => r.data || []).catch(() => []),
+    api.get('/api/decisions/', { params: { mle_etudiant: mle, code_annee: codeAnnee } }).then(liste).catch(() => []),
+    api.get(`/api/etudiants/${mle}/inscriptions/`).then(liste).catch(() => []),
+  ]);
+  const releve = releves[0] || { semestres: [] };
+  // Cycle de l'étudiant : celui de son inscription (un étudiant entré directement en Licence
+  // suit une classe de niveau 1 du BTS), à défaut celui de la classe.
+  const inscription = inscriptions.find(i => (i.code_annee?.code_annee || i.code_annee) === codeAnnee);
+  const autreCycle = inscription?.lib_cycle && inscription.lib_cycle !== classe?.lib_cycle;
+  const libCycleSource = inscription?.lib_cycle || classe?.lib_cycle || '';
+  const semestres = periode ? releve.semestres.filter(s => String(s.code_periode) === String(periode.code_periode)) : releve.semestres;
+  const decision = decisions.find(d => d.session === 'RATTRAPAGE') || decisions.find(d => d.session === 'NORMALE');
+
+  const n2 = v => (v === null || v === undefined || v === '') ? '' : Number(v).toFixed(2).replace('.', ',');
+  const dateFr = d => d ? new Date(String(d).slice(0, 10) + 'T00:00:00').toLocaleDateString('fr-FR') : '';
+  const logo = etabData?.logo ? await fetchPhotoBase64(etabData.logo) : null;
+  const sigle = etabData?.sigle || etabData?.lib_etab || '';
+  const rang = semestres[0] ? Math.ceil(semestres[0].numero / 2) : '';
+  // Intitulé du cycle sans son sigle (« BTS – Brevet de… » → « Brevet de… »), et niveau : le
+  // niveau interne s'il est parlant (« BTS 2 », « Licence 3 (L3) »), sinon sigle + année.
+  // Le niveau fait foi quand il est parlant : un cycle « Licence-Master-Doctorat » contient les deux.
+  const niveauParlant = !autreCycle && classe?.lib_niveau && !/^niveau\b/i.test(classe.lib_niveau) ? classe.lib_niveau : '';
+  const trouve = texte => CYCLES_LMD.find(([motif]) => motif.test(texte || ''));
+  const cycleLmd = trouve(niveauParlant) || trouve(libCycleSource) || [];
+  const libCycle = /\blmd\b/i.test(libCycleSource) && cycleLmd[3]
+    ? cycleLmd[3] : libCycleSource.split(/\s+[—–-]\s+/).pop();
+  const niveau = niveauParlant || `${cycleLmd[1] || (classe?.code_cycle || '').replace(/^CYC_/, '')} ${rang}`;
+  const bi = (fr, en) => `${fr} <i style="font-weight:400;color:#555;font-size:7.5px;">/ ${en}</i>`;
+
+  // ── En-tête ──
+  const entete = `
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;">
+      <div style="font-size:7.5px;line-height:1.35;color:#333;">
+        <b>RÉPUBLIQUE DU CAMEROUN</b><br/><i>Paix – Travail – Patrie</i><br/><b>REPUBLIC OF CAMEROON</b><br/>
+        <i>Peace – Work – Fatherland</i><br/>MINISTÈRE DE L'ENSEIGNEMENT SUPÉRIEUR<br/>MINISTRY OF HIGHER EDUCATION
+      </div>
+      <div style="text-align:right;">
+        ${logo ? `<img src="${logo}" style="height:52px;max-width:140px;object-fit:contain;"/>` : ''}
+        <div style="font-size:12px;font-weight:800;color:#1F3864;">${sigle}</div>
+        <div style="font-size:7.5px;color:#555;max-width:220px;">${etabData?.lib_etab || ''}</div>
+      </div>
+    </div>
+    <div style="text-align:center;margin:6px 0 4px;">
+      <div style="font-size:15px;font-weight:800;letter-spacing:.5px;">CYCLE DE ${libCycle.toUpperCase()}</div>
+      ${cycleLmd[2] ? `<div style="font-size:12px;font-weight:700;font-style:italic;">${cycleLmd[2]}</div>` : ''}
+      <div style="font-size:11px;font-weight:700;">RELEVÉ DE NOTES / <i>TRANSCRIPT</i></div>
+      <div style="font-size:8.5px;color:#444;">N° ${mle || ''}/${sigle}/SCO${codeAnnee}</div>
+    </div>`;
+
+  // ── Identité ──
+  const ligneId = (lib, en, val) => `<tr><td style="padding:1px 4px;font-size:9px;white-space:nowrap;"><b>${lib}</b>
+      <i style="font-size:7.5px;color:#555;">/ ${en}</i></td><td style="padding:1px 4px;font-size:9.5px;">: ${val || ''}</td></tr>`;
+  const identite = `
+    <div style="display:flex;gap:10px;margin:4px 0 6px;">
+      <table style="border-collapse:collapse;flex:1.5;">
+        ${ligneId('Nom(s) et Prénom(s)', 'Name & surname', `<b>${(etudiant?.nom || '').toUpperCase()} ${etudiant?.prenom || ''}</b>`)}
+        ${ligneId('Date de naissance', 'Born on', dateFr(etudiant?.date_naiss))}
+        ${ligneId('Matricule', 'Registration code', mle)}
+        ${ligneId('Domaine', 'Area', (classe?.lib_faculte || '').toUpperCase())}
+        ${ligneId('Mention', 'Specialisation', (classe?.lib_dep || '').toUpperCase())}
+        ${ligneId('Parcours', 'Major', (classe?.lib_sp || '').toUpperCase())}
+      </table>
+      <table style="border-collapse:collapse;flex:1;">
+        ${ligneId('À', 'At', (etudiant?.lieu || '').toUpperCase())}
+        ${ligneId('Année académique', 'Academic year', codeAnnee)}
+        ${ligneId('Niveau', 'Level', niveau)}
+      </table>
+    </div>`;
+
+  // ── Tableau : UE et ECUE par semestre ──
+  const th = 'border:1px solid #555;padding:2px 4px;font-size:8px;background:#e8edf3;';
+  const td = 'border:1px solid #999;padding:1px 4px;font-size:8.5px;';
+  const c = 'text-align:center;';
+  let lignes = '';
+  semestres.forEach(s => {
+    s.ues.forEach(u => {
+      u.ecues.forEach(e => {
+        lignes += `<tr><td style="${td}">${e.code_matiere}</td><td style="${td}">${(e.lib_matiere || '').toUpperCase()}</td>
+          <td style="${td}${c}${e.moyenne !== null && !e.valide ? 'color:#b71c1c;' : ''}">${n2(e.moyenne)}</td><td style="${td}${c}">${n2(e.credits)}</td>
+          <td style="${td}${c}">${e.grade || ''}</td><td style="${td}${c}">${e.annee || ''}</td></tr>`;
+      });
+      lignes += `<tr style="font-weight:700;background:#f6f8fb;"><td style="${td}text-align:right;">UE :</td>
+        <td style="${td}${c}">${(u.lib_ue || '').toUpperCase()}${u.capitalisee ? ' *' : ''}</td>
+        <td style="${td}${c}${u.acquise ? '' : 'color:#b71c1c;'}">${n2(u.moyenne)}</td><td style="${td}${c}">${n2(u.credits)}</td>
+        <td style="${td}${c}">${u.grade || ''}</td><td style="${td}${c}">${u.annee || ''}</td></tr>`;
+    });
+    lignes += `<tr style="font-weight:700;background:#dfe6ee;">
+      <td style="${td}font-size:9.5px;">SEMESTRE ${s.numero}</td>
+      <td style="${td}" colspan="5"><div style="display:flex;justify-content:space-between;gap:6px;font-size:8.5px;">
+        <span>Total des crédits sur ${s.credits_total} : ${n2(s.credits_valides)}<br/><i style="font-weight:400;font-size:7px;">Total number of credits</i></span>
+        <span>Moyenne semestrielle / 20 : ${n2(s.moyenne)}<br/><i style="font-weight:400;font-size:7px;">Grade point average</i></span>
+        <span>Mention : ${s.grade || ''}<br/><i style="font-weight:400;font-size:7px;">Grade</i></span>
+        <span>MGP/4 : ${n2(s.mgp)}<br/><i style="font-weight:400;font-size:7px;">GPA/4</i></span>
+      </div></td></tr>`;
+  });
+  const tableau = `
+    <table style="width:100%;border-collapse:collapse;">
+      <thead><tr>
+        <th style="${th}width:70px;">${bi('CODE', 'code')}</th><th style="${th}">${bi('ÉLÉMENTS CONSTITUTIFS', 'course components')}</th>
+        <th style="${th}width:56px;">${bi('MOY/20', 'Mark')}</th><th style="${th}width:56px;">${bi('CRÉDIT', 'Credit')}</th>
+        <th style="${th}width:50px;">${bi('GRADE', 'Grade')}</th><th style="${th}width:50px;">${bi('ANNÉE', 'Year')}</th>
+      </tr></thead>
+      <tbody>${lignes || `<tr><td colspan="6" style="${td}${c}color:#777;padding:10px;">Aucune note pour cette période.</td></tr>`}</tbody>
+    </table>`;
+
+  // ── Bilan annuel ──
+  const res = decision?.resultat || releve.resultat;
+  const [decFr, decEn] = DECISIONS_JURY[res] || ['', ''];
+  const bilan = periode ? '' : `
+    <div style="text-align:center;font-weight:700;font-size:10px;margin-top:8px;border:1px solid #555;border-bottom:none;padding:2px;">
+      BILAN <i style="font-weight:400;">/ Overall result</i></div>
+    <table style="width:100%;border-collapse:collapse;font-size:9.5px;">
+      <tr><td style="${td}font-size:9.5px;"><b>Moyenne annuelle</b> <i style="font-size:7.5px;">/ Grade point average</i> : <b>${n2(releve.moyenne)}</b></td>
+          <td style="${td}font-size:9.5px;"><b>Mention</b> <i style="font-size:7.5px;">/ Grade</i> : <b>${releve.grade || ''}</b></td>
+          <td style="${td}font-size:9.5px;"><b>MGP/4</b> <i style="font-size:7.5px;">/ GPA</i> : <b>${n2(releve.mgp)}</b></td></tr>
+      <tr><td style="${td}font-size:9.5px;"><b>Total des crédits validés</b> <i style="font-size:7.5px;">/ Total number of credits</i> :
+            <b>${n2(releve.credits_valides)}</b></td>
+          <td style="${td}font-size:9.5px;" colspan="2"><b>Décision du jury</b> <i style="font-size:7.5px;">/ Decision</i> :
+            <b>${decFr}</b>${decEn ? ` <i style="font-size:8px;">(${decEn})</i>` : ''}</td></tr>
+    </table>`;
+  const capitalisees = semestres.some(s => s.ues.some(u => u.capitalisee));
+  const pied = `
+    ${capitalisees ? `<div style="font-size:7.5px;color:#555;margin-top:3px;">* UE capitalisée : acquise une année précédente (voir la colonne Année).</div>` : ''}
+    <div style="text-align:right;font-size:9.5px;margin-top:8px;">Fait le : <b>${new Date().toLocaleDateString('fr-FR')}</b></div>
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-top:6px;font-size:9.5px;">
+      <div><b>Pour extrait conforme au procès-verbal du jury</b><br/><i style="font-size:8px;">Conforms with deliberations of the examination jury</i></div>
+      <div style="text-align:center;min-width:200px;"><b>Le Responsable de l'${sigle}</b><br/><i style="font-size:8px;">The ${sigle} Official</i>
+        <div style="height:46px;"></div><div style="font-size:8.5px;">${etabData?.directeur || ''}</div></div>
+    </div>
+    <div style="font-size:7.5px;color:#444;margin-top:10px;border-top:1px solid #bbb;padding-top:3px;display:flex;justify-content:space-between;gap:8px;">
+      <span>${etabData?.numero_autorisation ? `N° création & ouverture / Creation and opening order : ${etabData.numero_autorisation}` : ''}</span>
+      <span>${[etabData?.telephone || etabData?.tel, etabData?.email, etabData?.site_web].filter(Boolean).join(' · ')}</span>
+    </div>
+    <div style="font-size:7px;color:#666;margin-top:2px;">NB : Il n'est délivré qu'un exemplaire de ce relevé ; le titulaire peut en obtenir autant de copies certifiées conformes que nécessaire.
+      <i>/ The owner can make as many certified true copies as he may need.</i></div>`;
+
+  const html = `
+    <div style="font-family:Arial,sans-serif;color:#111;background:#fff;width:760px;padding:16px 20px;">
+      ${entete}${identite}${tableau}${bilan}${pied}
+    </div>`;
+  const el = document.createElement('div');
+  el.innerHTML = html;
+  document.body.appendChild(el);
+  const result = await exportSinglePage(el, `releve_${mle || 'etudiant'}.pdf`, { scale: 1.6 });
   document.body.removeChild(el);
   return result;
 };
@@ -645,7 +1115,15 @@ export const generateBulletin = async (etudiant, resultat, periode, etab, contex
     return generateBulletinSecondaire(etudiant, resultat, etabData, contexte);
   }
   if (etabData?.type_etab === 'PRIMAIRE' && contexte?.code_classe) {
-    return generateBulletinPrimaire(etudiant, resultat, etabData, contexte);
+    // Modèle de l'école lu à jour (le cache local peut dater d'avant un changement).
+    const { default: api } = await import('./api');
+    const modele = await api.get('/api/etablissements/current/').then(r => r.data?.bulletin_primaire).catch(() => null);
+    return (modele || etabData.bulletin_primaire) === 'COMPETENCES'
+      ? generateBulletinCompetences(etudiant, resultat, etabData, contexte)
+      : generateBulletinPrimaire(etudiant, resultat, etabData, contexte);
+  }
+  if (etabData?.type_etab === 'SUPERIEUR' && contexte?.code_classe) {
+    return generateReleveSuperieur(etudiant, etabData, contexte);
   }
   const logoBase64 = etabData?.logo ? await fetchPhotoBase64(etabData.logo) : null;
 

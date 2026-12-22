@@ -666,7 +666,8 @@ export function FormField({ label, name, type='text', value, onChange, options, 
       ) : type === 'textarea' ? (
         <textarea className="sms-input" name={name} value={value} onChange={onChange} onBlur={onBlur} rows={3} placeholder={placeholder} disabled={disabled} style={inputStyle} />
       ) : (
-        <input className="sms-input" type={type} name={name} value={value} onChange={onChange} onBlur={onBlur} required={required} placeholder={placeholder} disabled={disabled} style={inputStyle} />
+        <input className="sms-input" type={type} name={name} value={value} onChange={onChange} onBlur={onBlur} required={required} placeholder={placeholder} disabled={disabled} style={inputStyle}
+          autoComplete={type === 'password' ? 'new-password' : 'off'} />
       )}
       {help && !error && (
         <small style={{ display: 'block', marginTop: 3, fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.4 }}>

@@ -8,7 +8,7 @@ from django.contrib.auth.models import User
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from api.models import (Annee, Classe, Cycle, Decision, Etablissement, Etudiant, Facture, Frais,
+from api.models import (Annee, Classe, Cycle, Decision, Departement, Etablissement, Etudiant, Facture, Frais,
                         Inscription, Niveau, NiveauScolaire, Pension, Utilisateur)
 
 NIVEAUX = [('6EME_FR', '6ème', 1), ('5EME_FR', '5ème', 2), ('2NDE_FR', '2nde', 5),
@@ -145,6 +145,51 @@ class ReinscriptionSuperieurTest(TestCase):
         self.assertEqual(r.status_code, 201, r.data)
         insc = Inscription.objects.get(mle_etudiant='S1', code_annee='2027-2028')
         self.assertEqual((insc.code_cycle_id, insc.mt_inscription), ('LIC', 60000))
+
+    def test_pas_de_passage_dans_un_autre_departement(self):
+        # BTS 2 de génie civil admis : l'école n'a de Licence 3 qu'en gestion → fin de cycle.
+        sup = Etablissement.objects.create(code_etab='SUP', lib_etab='Sup', type_etab='SUPERIEUR', actif=True)
+        a1 = Annee.objects.create(code_annee='2026-2027', statut='EN COURS')
+        Annee.objects.create(code_annee='2027-2028', statut='PLANIFIEE')
+        civil = Departement.objects.create(code_dep='GC', lib_dep='Génie civil', code_etab=sup)
+        gestion = Departement.objects.create(code_dep='GG', lib_dep='Gestion', code_etab=sup)
+        n2 = Niveau.objects.create(lib_niveau='Niveau 2', type_etab='SUPERIEUR', etablissement=sup)
+        n3 = Niveau.objects.create(lib_niveau='Niveau 3', type_etab='SUPERIEUR', etablissement=sup)
+        Classe.objects.create(code_classe='GC2', lib_classe='Génie civil 2', code_niveau=n2, code_dep=civil, etablissement=sup)
+        Classe.objects.create(code_classe='GG2', lib_classe='Gestion 2', code_niveau=n2, code_dep=gestion, etablissement=sup)
+        Classe.objects.create(code_classe='GG3', lib_classe='Gestion 3', code_niveau=n3, code_dep=gestion, etablissement=sup)
+        for mle, classe in (('C1', 'GC2'), ('G1', 'GG2')):
+            Etudiant.objects.create(mle_etudiant=mle, nom=mle, etablissement=sup)
+            Inscription.objects.create(mle_etudiant_id=mle, code_classe_id=classe, code_annee=a1, etablissement=sup)
+            Decision.objects.create(mle_etudiant_id=mle, code_classe_id=classe, code_annee=a1, resultat='ADMIS', etablissement=sup)
+        Utilisateur.objects.create(login='adm', passwd=make_password('x'), role='ADMIN', etablissement=sup)
+        c = APIClient()
+        c.force_authenticate(user=User.objects.create_user(username='adm', password='x'))
+        data = c.get('/api/inscriptions/reinscription/', {'annee_source': '2026-2027', 'annee_cible': '2027-2028'}).data
+        eleves = {e['mle_etudiant']: e for g in data['groupes'] for e in g['eleves']}
+        self.assertEqual((eleves['C1']['proposition'], eleves['C1']['motif']), (None, 'FIN_CYCLE'))
+        self.assertEqual(eleves['G1']['proposition'], 'GG3')
+
+    def test_classe_sans_sous_systeme_compatible(self):
+        # Une classe « francophone » passe dans la classe suivante sans sous-système, même dans
+        # une école bilingue ; deux sous-systèmes renseignés et différents s'excluent.
+        sup = Etablissement.objects.create(code_etab='SUP', lib_etab='Sup', type_etab='SUPERIEUR',
+                                           systeme='BILINGUE', actif=True)
+        a1 = Annee.objects.create(code_annee='2026-2027', statut='EN COURS')
+        Annee.objects.create(code_annee='2027-2028', statut='PLANIFIEE')
+        n1 = Niveau.objects.create(lib_niveau='Niveau 1', type_etab='SUPERIEUR', etablissement=sup)
+        n2 = Niveau.objects.create(lib_niveau='Niveau 2', type_etab='SUPERIEUR', etablissement=sup)
+        Classe.objects.create(code_classe='CS1', lib_classe='Cyber 1', code_niveau=n1, systeme='FRANCOPHONE', etablissement=sup)
+        Classe.objects.create(code_classe='CS2', lib_classe='Cyber 2', code_niveau=n2, etablissement=sup)
+        Classe.objects.create(code_classe='CA2', lib_classe='Cyber 2 EN', code_niveau=n2, systeme='ANGLOPHONE', etablissement=sup)
+        Etudiant.objects.create(mle_etudiant='S1', nom='S1', etablissement=sup)
+        Inscription.objects.create(mle_etudiant_id='S1', code_classe_id='CS1', code_annee=a1, etablissement=sup)
+        Decision.objects.create(mle_etudiant_id='S1', code_classe_id='CS1', code_annee=a1, resultat='ADMIS', etablissement=sup)
+        Utilisateur.objects.create(login='adm', passwd=make_password('x'), role='ADMIN', etablissement=sup)
+        c = APIClient()
+        c.force_authenticate(user=User.objects.create_user(username='adm', password='x'))
+        data = c.get('/api/inscriptions/reinscription/', {'annee_source': '2026-2027', 'annee_cible': '2027-2028'}).data
+        self.assertEqual(data['groupes'][0]['eleves'][0]['proposition'], 'CS2')
 
 
 class PassageAnneeTest(TestCase):

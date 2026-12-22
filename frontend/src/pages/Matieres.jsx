@@ -393,7 +393,7 @@ export default function Matieres() {
 
   // ── Données matières ──────────────────────────────────────────────────────
   const { data: rawData, loading, error, reload } = useApi(
-    useCallback(() => matiereService.list({ page_size: 500 }), [])
+    useCallback(() => matiereService.list({ page_size: 5000 }), [])
   );
 
   // ── Données modules ───────────────────────────────────────────────────────

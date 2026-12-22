@@ -17,6 +17,7 @@ const en = {
     planning:     'Schedule',
     vieScolaire:  'School life',
     reinscription: 'Re-enrolment',
+    unitesEnseignement: 'Teaching units',
     coefficients: 'Coefficients',
     users:        'Users',
     profile:      'Profile',
@@ -409,6 +410,7 @@ const en = {
 
   // ── Competency-based evaluation (reformed primary) ────────────────────────
   appreciations: {
+    'A+': 'Expert',
     A:   'Acquired',
     ECA: 'In progress',
     NA:  'Not acquired',

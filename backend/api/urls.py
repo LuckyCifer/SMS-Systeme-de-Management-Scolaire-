@@ -67,6 +67,7 @@ router.register(r'fiches-notes-detail', views.FicheNotesDetailViewSet, basename=
 # ── Planning, Séances & Absences ──────────────────────────────────────────────
 router.register(r'planning',          views.PlanningViewSet,         basename='planning')
 router.register(r'pauses',            views.PauseHoraireViewSet,     basename='pause')
+router.register(r'unites-enseignement', views.UniteEnseignementViewSet, basename='unite-enseignement')
 router.register(r'rapports-cours',    views.RapportCoursViewSet,     basename='rapport-cours')
 router.register(r'seances',           views.SeanceViewSet,           basename='seance')
 router.register(r'absences',          views.AbsenceViewSet,          basename='absence')

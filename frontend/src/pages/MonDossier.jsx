@@ -1,7 +1,8 @@
 /**
  * pages/MonDossier.jsx — Portail étudiant (Mon dossier)
- * Convention : le login utilisateur == mle_etudiant pour le rôle ETUDIANT.
- * Un fallback permet de saisir manuellement le matricule.
+ * Compte ÉTUDIANT : son dossier est la fiche reliée à son compte (champ « Compte de
+ * connexion » de la fiche, à défaut login = matricule) ; le serveur ne lui renvoie que
+ * celle-là. Les autres rôles recherchent un élève par matricule, nom ou prénom.
  */
 import { useState, useEffect } from 'react';
 import api from '../services/api';
@@ -45,7 +46,7 @@ export default function MonDossier() {
   const labels = etabLabels(typeEtab, systeme, lang);
   const user = getUser();
 
-  const [query,       setQuery]       = useState(user?.login || '');
+  const [query,       setQuery]       = useState('');
   const [suggestions, setSuggestions] = useState([]);
   const [showSugg,    setShowSugg]    = useState(false);
   const [loadingSugg, setLoadingSugg] = useState(false);
@@ -64,9 +65,16 @@ export default function MonDossier() {
   const [tab,        setTab]        = useState('notes');
   const [generating, setGenerating] = useState(false);
 
-  // Chargement automatique si rôle ETUDIANT
+  // Chargement automatique si rôle ETUDIANT : la seule fiche que l'API lui renvoie est la sienne.
   useEffect(() => {
-    if (user?.role === 'ETUDIANT' && user?.login) loadDossier(user.login);
+    if (user?.role !== 'ETUDIANT') return;
+    api.get('/api/etudiants/', { params: { page_size: 1 } })
+      .then(r => {
+        const fiche = (r.data.results ?? r.data)[0];
+        if (fiche) { setQuery(fiche.mle_etudiant); loadDossier(fiche.mle_etudiant); }
+        else setNotFound(true);
+      })
+      .catch(() => setNotFound(true));
   }, []);
 
   useEffect(() => {
@@ -107,8 +115,11 @@ export default function MonDossier() {
       // Charger inscription récente pour obtenir la classe
       const inscRes = await api.get(`/api/inscriptions/?mle_etudiant=${mle}&page_size=5`)
         .catch(() => null);
-      const inscList = inscRes?.data?.results ?? inscRes?.data ?? [];
-      const lastInsc = inscList[inscList.length - 1] || null;
+      // Inscription de l'année active du bandeau, à défaut la plus récente.
+      const anneeDe = i => i.code_annee?.code_annee || i.code_annee;
+      const inscList = [...(inscRes?.data?.results ?? inscRes?.data ?? [])]
+        .sort((a, b) => String(anneeDe(b)).localeCompare(String(anneeDe(a))));
+      const lastInsc = inscList.find(i => anneeDe(i) === anneeActive?.code_annee) || inscList[0] || null;
       setInscription(lastInsc);
 
       const codeAnnee = lastInsc?.code_annee?.code_annee || lastInsc?.code_annee || anneeActive?.code_annee;
@@ -155,7 +166,8 @@ export default function MonDossier() {
   // Moyennes par matière de l'année (calculées par le backend, comme les bulletins).
   const matieres = (resultat?.matieres || [])
     .filter(m => m.moyenne !== null)
-    .map(m => ({ mat: m.lib_matiere, moy: m.moyenne.toFixed(2), nb: m.nb_evals, appreciation: m.appreciation }))
+    .map(m => ({ mat: m.lib_matiere, moy: m.moyenne.toFixed(2), nb: m.nb_evals, appreciation: m.appreciation,
+                 appreciation_bulletin: m.appreciation_bulletin }))
     .sort((a, b) => parseFloat(b.moy) - parseFloat(a.moy));
 
   const moyGen = resultat?.moyenne_generale != null ? resultat.moyenne_generale.toFixed(2) : null;
@@ -202,7 +214,7 @@ export default function MonDossier() {
             <button className="sms-btn sms-btn-primary" onClick={handleGenerate} disabled={generating}>
               {generating
                 ? <><div className="sms-spinner" style={{ width: 14, height: 14 }}></div> {t.common.loading}</>
-                : <><i className="fas fa-file-pdf"></i> {t.common.bulletin}</>}
+                : <><i className="fas fa-file-pdf"></i> {labels.isSuperieur ? (lang === 'en' ? 'Transcript' : 'Relevé de notes') : t.common.bulletin}</>}
             </button>
           )}
         </div>
@@ -434,8 +446,12 @@ export default function MonDossier() {
                                   {m.appreciation} — {t.appreciations[m.appreciation]}
                                 </span>
                               ) : (
+                                // Matière : appréciation du bulletin (secondaire, api/notes.py), validée ou
+                                // non (supérieur, à 10).
                                 <span className={`sms-badge ${ok ? 'badge-success' : 'badge-danger'}`}>
-                                  {ok ? t.status.admis : t.status.ajourné}
+                                  {labels.isSuperieur
+                                    ? (ok ? (lang === 'en' ? 'Passed' : 'Validée') : (lang === 'en' ? 'Not passed' : 'Non validée'))
+                                    : (m.appreciation_bulletin || (ok ? t.status.admis : t.status.ajourné))}
                                 </span>
                               )}
                             </td>
