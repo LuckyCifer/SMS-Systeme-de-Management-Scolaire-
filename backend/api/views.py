@@ -1299,9 +1299,11 @@ class EnseignantViewSet(EtablissementFilterMixin, SMSBaseViewSet):
         return Response(SeanceSerializer(qs, many=True).data)
 
 class UtilisateurViewSet(viewsets.ModelViewSet):
-    queryset = Utilisateur.objects.select_related('type_etab', 'etablissement').all()
-    # Recherche serveur sur toutes les colonnes affichées (« Élève » trouve le rôle ETUDIANT).
-    search_fields = ['login', 'nom_user', 'role', 'etablissement__lib_etab']
+    queryset = Utilisateur.objects.select_related('type_etab', 'etablissement', 'etudiant').all()
+    # Recherche serveur sur toutes les colonnes affichées (« Élève » trouve le rôle ETUDIANT),
+    # y compris le nom et le matricule de l'élève relié.
+    search_fields = ['login', 'nom_user', 'role', 'etablissement__lib_etab',
+                     'etudiant__nom', 'etudiant__prenom', 'etudiant__mle_etudiant']
     # Libellés des rôles affichés par la page (Users.jsx, i18n) en plus de ceux du modèle.
     libelles_recherche = {'role': {
         'ETUDIANT': ['Élève', 'Pupil', 'Student'], 'ADMIN': ['Administrator'],
@@ -1358,10 +1360,41 @@ class UtilisateurViewSet(viewsets.ModelViewSet):
             raise ValidationError({'etablissement': "Aucune école connectée."})
         return etab_id
 
+    def _fiche_eleve(self, serializer, etab_id, compte=None):
+        """Fiche demandée pour un compte ÉLÈVE : (fourni, Etudiant | None). Erreur 400 si la
+        fiche n'est pas de l'école du compte ou si elle est déjà reliée à un autre compte."""
+        from rest_framework.exceptions import ValidationError
+        if 'mle_etudiant' not in serializer.validated_data:
+            return False, None
+        mle = (serializer.validated_data.get('mle_etudiant') or '').strip()
+        if not mle:
+            return True, None
+        fiche = Etudiant.objects.filter(pk=mle, etablissement_id=etab_id).select_related('utilisateur').first()
+        if not fiche:
+            raise ValidationError({'mle_etudiant': "Aucun élève de cette école n'a ce matricule."})
+        if fiche.utilisateur_id and (compte is None or fiche.utilisateur_id != compte.login):
+            raise ValidationError({'mle_etudiant': f"Cet élève est déjà relié au compte « {fiche.utilisateur_id} »."})
+        return True, fiche
+
+    def _relier_eleve(self, compte, fourni, fiche):
+        """Relie le compte ÉLÈVE à sa fiche (un compte ↔ une fiche) ; un compte d'un autre
+        rôle, ou une fiche vide demandée, n'est relié à aucune fiche."""
+        if compte.role != 'ETUDIANT' or fourni:
+            Etudiant.objects.filter(utilisateur=compte).exclude(pk=getattr(fiche, 'pk', None)).update(utilisateur=None)
+        if compte.role == 'ETUDIANT' and fiche:
+            fiche.utilisateur = compte
+            fiche.save(update_fields=['utilisateur'])
+
     def perform_create(self, serializer):
-        etab_id = self._ecole_du_compte(serializer.validated_data.get('role', 'ETUDIANT'))
-        instance = serializer.save(etablissement_id=etab_id, type_etab=None)
-        log_action(self.request, 'CREATE', 'Utilisateur', instance.login)
+        from django.db import transaction
+        role = serializer.validated_data.get('role', 'ETUDIANT')
+        etab_id = self._ecole_du_compte(role)
+        fourni, fiche = self._fiche_eleve(serializer, etab_id) if role == 'ETUDIANT' else (False, None)
+        with transaction.atomic():
+            instance = serializer.save(etablissement_id=etab_id, type_etab=None)
+            self._relier_eleve(instance, fourni, fiche)
+        log_action(self.request, 'CREATE', 'Utilisateur', instance.login,
+                   f'Relié à l\'élève {fiche.pk}' if fiche else '')
 
     def perform_update(self, serializer):
         from rest_framework.exceptions import PermissionDenied
@@ -1373,8 +1406,13 @@ class UtilisateurViewSet(viewsets.ModelViewSet):
             etab_id = ancien.etablissement_id  # le compte reste dans son école
         else:
             etab_id = self._ecole_du_compte(role)
-        instance = serializer.save(etablissement_id=etab_id, type_etab=None)
-        log_action(self.request, 'UPDATE', 'Utilisateur', instance.login)
+        from django.db import transaction
+        fourni, fiche = (self._fiche_eleve(serializer, etab_id, ancien) if role == 'ETUDIANT' else (False, None))
+        with transaction.atomic():
+            instance = serializer.save(etablissement_id=etab_id, type_etab=None)
+            self._relier_eleve(instance, fourni, fiche)
+        log_action(self.request, 'UPDATE', 'Utilisateur', instance.login,
+                   f'Relié à l\'élève {fiche.pk}' if fiche else '')
 
     def perform_destroy(self, instance):
         from rest_framework.exceptions import PermissionDenied

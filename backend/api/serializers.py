@@ -347,16 +347,28 @@ class EnseignantSerializer(serializers.ModelSerializer):
 class UtilisateurSerializer(serializers.ModelSerializer):
     lib_etablissement = serializers.CharField(source='etablissement.lib_etab', read_only=True, default=None)
     type_etab         = serializers.CharField(source='etablissement.type_etab', read_only=True, default=None)
+    # Compte ÉLÈVE : fiche reliée (Etudiant.utilisateur). Sans fiche, le compte ne voit rien.
+    mle_etudiant      = serializers.CharField(source='etudiant.mle_etudiant', read_only=True, default=None)
+    nom_eleve         = serializers.SerializerMethodField()
     class Meta:
         model = Utilisateur
-        fields = ['login', 'nom_user', 'role', 'etablissement', 'lib_etablissement', 'type_etab']
+        fields = ['login', 'nom_user', 'role', 'etablissement', 'lib_etablissement', 'type_etab',
+                  'mle_etudiant', 'nom_eleve']
+
+    def get_nom_eleve(self, obj):
+        e = getattr(obj, 'etudiant', None)
+        return f"{(e.nom or '').upper()} {e.prenom or ''}".strip() if e else None
 
 class UtilisateurCreateSerializer(serializers.ModelSerializer):
     """Écriture d'un compte. L'école (et donc son type) n'est jamais choisie par le client :
     la vue l'impose (école courante, aucune pour un SUPER_ADMIN), voir UtilisateurViewSet."""
+    # Compte ÉLÈVE : matricule de la fiche à relier ('' = délier). Traité par la vue
+    # (UtilisateurViewSet._relier_eleve), qui vérifie l'école et l'unicité du lien.
+    mle_etudiant = serializers.CharField(required=False, allow_blank=True, allow_null=True, write_only=True)
+
     class Meta:
         model = Utilisateur
-        fields = ['login', 'passwd', 'nom_user', 'role', 'etablissement']
+        fields = ['login', 'passwd', 'nom_user', 'role', 'etablissement', 'mle_etudiant']
         read_only_fields = ['etablissement']
         # Mot de passe : obligatoire à la création, facultatif en modification (vide = inchangé).
         extra_kwargs = {'passwd': {'write_only': True, 'required': False, 'allow_blank': True}}
@@ -367,10 +379,12 @@ class UtilisateurCreateSerializer(serializers.ModelSerializer):
         return data
 
     def create(self, validated_data):
+        validated_data.pop('mle_etudiant', None)
         validated_data['passwd'] = make_password(validated_data['passwd'])
         return super().create(validated_data)
 
     def update(self, instance, validated_data):
+        validated_data.pop('mle_etudiant', None)
         validated_data.pop('login', None)  # identifiant = clé primaire, non modifiable
         if validated_data.get('passwd'):
             validated_data['passwd'] = make_password(validated_data['passwd'])

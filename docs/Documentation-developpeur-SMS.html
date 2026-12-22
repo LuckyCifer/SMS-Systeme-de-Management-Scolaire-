@@ -315,7 +315,7 @@ docker compose up -d --build</code></pre>
   <li>Un <b>Cours</b> associe une matière à une classe pour une année ; au supérieur, il appartient à une unité d'enseignement (<code>ue</code>) et porte des crédits.</li>
   <li>Une <b>Evaluation</b> est une note /20 d'un élève, dans une matière, une classe, une période et un type d'évaluation. Au primaire, son <code>appreciation</code> (A+, A, ECA, NA) est déduite de la note dans <code>Evaluation.save()</code>.</li>
   <li>Une <b>Periode</b> de premier niveau (trimestre, semestre) peut avoir des sous-périodes (<code>periode_parent</code>) : séquences du secondaire, mois ou séquences du primaire.</li>
-  <li>Un <b>Utilisateur</b> (compte de connexion, clé <code>login</code>) a un rôle et une école (vide pour SUPER_ADMIN). Il est relié à sa fiche par <code>Enseignant.utilisateur</code> ou <code>Etudiant.utilisateur</code>.</li>
+  <li>Un <b>Utilisateur</b> (compte de connexion, clé <code>login</code>) a un rôle et une école (vide pour SUPER_ADMIN). Il est relié à sa fiche par <code>Enseignant.utilisateur</code> ou <code>Etudiant.utilisateur</code>. Un compte élève se relie dans la page Utilisateurs (champ « Fiche de l'élève ») ; sans ce lien, il ne voit aucune donnée.</li>
 </ul>
 
 <h2>4.4 Les migrations</h2>
@@ -692,7 +692,8 @@ def annuler(self, request, pk=None):
   <tr><td>Démonstration : erreur 502</td><td>Le backend redémarre ou a planté.</td><td>Attendre 20 s ; sinon lire ses logs.</td></tr>
   <tr><td>Démonstration : « Bad Request (400) » sur toute l'application</td><td>Adresse absente de <code>ALLOWED_HOSTS</code>.</td><td>L'ajouter dans <code>.env.demo</code>, relancer <code>up -d</code>.</td></tr>
   <tr><td>Logos ou photos absents</td><td>Dossier <code>backend/media/</code> non copié sur le serveur.</td><td>Copier le dossier, sans redémarrage.</td></tr>
-  <tr><td>Un compte élève ne voit rien</td><td>Compte non relié à sa fiche.</td><td>Fiche de l'élève → « Compte de connexion » (ou login = matricule).</td></tr>
+  <tr><td>Un compte élève ne voit rien</td><td>Compte non relié à sa fiche (badge « Non relié » dans la page Utilisateurs).</td><td>Page Utilisateurs → modifier le compte → « Fiche de l'élève » ; en masse : commande <code>relier_comptes_eleves</code>.</td></tr>
+  <tr><td>Le menu ne s'ouvre pas sur téléphone</td><td>Sous 768 px de large, le menu est caché hors de l'écran ; le bouton burger l'ouvre (<code>mobileOpen</code> dans <code>layouts/Layout.jsx</code>).</td><td>Vérifier que <code>Layout.jsx</code> passe <code>mobileOpen</code> à <code>Sidebar</code> et le CSS <code>.mobile-open</code> d'<code>index.css</code>.</td></tr>
   <tr><td>Une liste semble incomplète</td><td>Filtre de l'année active du bandeau, ou recherche locale sur un tableau chargé par tranches.</td><td>Vérifier l'année du bandeau ; recherche serveur (§5.4).</td></tr>
   <tr><td>Notes impossibles à saisir</td><td>Période close par le conseil de classe.</td><td>Rouvrir la période (page Notes, rôles de gestion des notes).</td></tr>
 </table>
@@ -858,6 +859,7 @@ cd sms</code></pre></li>
   <tr><td>cours_annuels</td><td>Passe les cours du primaire et du secondaire en « Année entière ».</td></tr>
   <tr><td>deduire_niveaux_series</td><td>Déduit niveau et série des classes d'après leur libellé.</td></tr>
   <tr><td>rattacher_donnees_ecoles</td><td>Rattache à leur école les données sans école.</td></tr>
+  <tr><td>relier_comptes_eleves</td><td>Relie à leur fiche les comptes élèves qui ne le sont pas (matricule = identifiant, sinon nom identique et unique dans l'école) ; signale les autres.</td></tr>
   <tr><td>configurer_ltca</td><td>Paramètre le Lycée Technique Charles Atangana (exemple complet de configuration d'un lycée technique).</td></tr>
   <tr><td>seed_* , completer_notes_superieur</td><td>Données fictives de démonstration (Dorcas, LTCA, Mbouda, ISTA, ISLT…). Jamais sur une base réelle.</td></tr>
 </table>

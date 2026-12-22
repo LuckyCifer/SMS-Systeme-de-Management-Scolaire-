@@ -160,7 +160,7 @@ Projet SMS/
   - années scolaires (création, modification, passage d'année) : SUPER_ADMIN seul, car elles sont communes à toutes les écoles ;
   - réinscription : SUPER_ADMIN, ADMIN, SCOLARITE (`ROLES_REINSCRIPTION`) ;
   - un ENSEIGNANT ne voit que ses propres matières, classes, fiches et séances (`scope_queryset_to_enseignant*`) ; lien compte ↔ fiche : `Enseignant.utilisateur`. Au primaire, le maître titulaire d'une classe y a toutes les matières (`classes_titulaire`, `enseigne_dans_classe`) ; désigner un titulaire lui attribue les cours de la classe sans enseignant ou tenus par l'ancien titulaire ;
-  - un ÉTUDIANT ne voit que ses propres données : lien compte ↔ fiche `Etudiant.utilisateur` (champ « Compte de connexion » de la fiche élève ; à défaut, login = matricule). Dans `SMSBaseViewSet`, `etudiant_lookup` donne le chemin vers l'élève et `interdit_etudiant` refuse les données du personnel (salaires, personnel, fiches de notes…). Un compte élève non relié ne voit rien.
+  - un ÉTUDIANT ne voit que ses propres données : lien compte ↔ fiche `Etudiant.utilisateur` (champ « Compte de connexion » de la fiche élève ; à défaut, login = matricule). Dans `SMSBaseViewSet`, `etudiant_lookup` donne le chemin vers l'élève et `interdit_etudiant` refuse les données du personnel (salaires, personnel, fiches de notes…). Un compte élève non relié ne voit rien : la page Utilisateurs relie le compte à sa fiche (champ « Fiche de l'élève », `mle_etudiant` de `UtilisateurCreateSerializer`, vérifié par `UtilisateurViewSet._fiche_eleve` : même école, une fiche par compte) et signale les comptes « Non relié ».
 - **Actions de détail** (`@action(detail=True)`) : toujours commencer par `self.get_object()`, qui applique école et périmètre. Un filtre direct sur `pk` contourne l'isolation.
 
 ---
@@ -306,6 +306,7 @@ docker compose stop             # arrête sans rien perdre
   - `preparer_primaire [--annee] [--etab]` : prépare l'année des écoles primaires (trimestres et mois, notes d'un trimestre rattachées à leur mois, niveau et sous-système des classes, titulaires déduits de l'an dernier, cours reconduits) ; aperçu par défaut, relançable (appliquée le 03/11/2026) ;
   - `passer_competences --etab CODE [--annee]` : passe une école primaire au bulletin par compétences (modèle, séquences du primaire, grille des niveaux SIL → CM2 avec Histoire / Géographie à partir du CE1, cours des classes francophones tenus par le titulaire) ; aperçu par défaut, relançable ;
   - `seed_dorcas_trimestre1` : Dorcas 2026-2027 : passage au bulletin par compétences, notes d'octobre devenues la séquence 1 (converties en sous-matières PRC_* dans les classes francophones), séquence 2 fictive (fiches validées, appel journalier jusqu'au 18/12) et clôture du 1er trimestre ; aperçu par défaut, refuse de tourner deux fois (appliquée le 22/12/2026, sauvegarde dans `backups/`) ;
+  - `relier_comptes_eleves` : relie les comptes ÉLÈVE non reliés à leur fiche (matricule = login, sinon nom et prénom identiques et uniques dans l'école) ; signale les autres ; aperçu par défaut ;
   - `cours_annuels` : passe les cours du primaire et du secondaire en « Année entière » et fusionne les doublons S1/S2 ou T1/T2/T3 ; aperçu par défaut (appliquée le 16/10/2026). À relancer après les anciens seeds (seed_cameroun, seed_complet…), qui créent encore des cours en S1.
 - **Démonstration pour des testeurs** : `docker-compose.demo.yml` (projet `sms-demo`, port 8080) : `DEBUG=False`, gunicorn, frontend compilé servi par nginx (`frontend/Dockerfile.demo`, `nginx.demo.conf`) avec l'API sur la même adresse, utilisateur MySQL dédié, sauvegarde quotidienne dans `backups/demo/`. Secrets dans `.env.demo` (modèle `.env.demo.example`, ignoré par git). Commande : `docker compose -f docker-compose.demo.yml --env-file .env.demo up -d --build`. Voir DOCKER.md §8.
 - Vite tourne avec `SMS_VITE_POLLING=true` (sinon les modifications faites sous Windows ne sont pas vues dans le conteneur), et son cache est dans le volume `vite_cache`.
@@ -334,7 +335,7 @@ docker compose stop             # arrête sans rien perdre
   - grilles de coefficients ;
   - génération des séquences du secondaire ;
   - primaire : titulaires et cours des classes anglophones de Melen, niveau de ses classes « Kindergarten A » et « Nursery A ».
-- [ ] Relier chaque compte ÉLÈVE à sa fiche (champ « Compte de connexion ») : aucun ne l'est au 16/10/2026, ces comptes ne voient donc rien.
+- [x] Comptes ÉLÈVE reliés à leur fiche (23/12/2026) : champ « Fiche de l'élève » de la page Utilisateurs, colonne « Élève relié » ; commande `relier_comptes_eleves` appliquée (dev et démo). Restent à relier à la main : `ista_etud` (3 élèves ABOMO Nicolas) et `Anthony` (aucun élève de ce nom à ESMATA).
 - [ ] Informer les parents des absences (non traité).
 - [x] Démonstration pour testeurs (22/12/2026) : `docker-compose.demo.yml`, limitation des tentatives de connexion, sauvegardes quotidiennes.
 - [ ] Production réelle : nom de domaine et HTTPS, base sans données fictives, comptes élèves reliés.

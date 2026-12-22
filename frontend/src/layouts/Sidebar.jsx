@@ -9,7 +9,7 @@ import { canAccessPage, getRoleInfo } from '../utils/roles';
 import { useEtablissement } from '../hooks/useEtablissement';
 import { etabLabels } from '../utils/etabLabels';
 
-export default function Sidebar({ collapsed }) {
+export default function Sidebar({ collapsed, mobileOpen = false }) {
   const { t, lang } = useApp();
   const user = getUser();
   const role = user?.role || 'USER';
@@ -98,7 +98,7 @@ export default function Sidebar({ collapsed }) {
   })).filter(s => s.items.length > 0);
 
   return (
-    <aside className={`sms-sidebar${collapsed ? ' collapsed' : ''}`}>
+    <aside className={`sms-sidebar${collapsed ? ' collapsed' : ''}${mobileOpen ? ' mobile-open' : ''}`}>
       <a className="sidebar-brand" href="/">
         <div className="sidebar-brand-icon"><i className="fas fa-graduation-cap"></i></div>
         {!collapsed && <div className="sidebar-brand-text"><span>S</span>MS</div>}

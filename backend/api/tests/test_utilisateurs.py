@@ -87,3 +87,72 @@ class UtilisateursTest(TestCase):
         for terme in ('élève', 'Pupil', 'étudiant'):
             r = self.admin.get('/api/utilisateurs/', {'search': terme}).json()
             self.assertEqual([u['login'] for u in r['results']], ['Sandrine'], terme)
+
+
+class CompteEleveTest(TestCase):
+    """Compte ÉLÈVE relié à sa fiche (Etudiant.utilisateur) depuis la page Utilisateurs, et
+    commande relier_comptes_eleves pour les comptes existants."""
+
+    def setUp(self):
+        from api.models import Etudiant
+        self.ecole = Etablissement.objects.create(code_etab='EC', lib_etab='École', type_etab='PRIMAIRE', actif=True)
+        self.autre = Etablissement.objects.create(code_etab='AU', lib_etab='Autre', type_etab='PRIMAIRE', actif=True)
+        self.e1 = Etudiant.objects.create(mle_etudiant='E1', nom='Tankeu', prenom='Sandrine', etablissement=self.ecole)
+        self.e2 = Etudiant.objects.create(mle_etudiant='E2', nom='Mbarga', prenom='Jean-Pierre', etablissement=self.ecole)
+        self.ailleurs = Etudiant.objects.create(mle_etudiant='X1', nom='Autre', prenom='Élève', etablissement=self.autre)
+        Utilisateur.objects.create(login='adm', passwd=make_password('x'), role='ADMIN', etablissement=self.ecole)
+        self.admin = APIClient()
+        self.admin.force_authenticate(user=User.objects.create_user(username='adm', password='x'))
+
+    def creer(self, login, mle, role='ETUDIANT'):
+        return self.admin.post('/api/utilisateurs/', {'login': login, 'passwd': 'x', 'nom_user': login, 'role': role,
+                                                      'mle_etudiant': mle}, format='json')
+
+    def test_compte_relie_a_sa_fiche_et_voit_ses_donnees(self):
+        r = self.creer('sandrine', 'E1')
+        self.assertEqual(r.status_code, 201, r.content)
+        self.e1.refresh_from_db()
+        self.assertEqual(self.e1.utilisateur_id, 'sandrine')
+        ligne = next(u for u in self.admin.get('/api/utilisateurs/').json()['results'] if u['login'] == 'sandrine')
+        self.assertEqual((ligne['mle_etudiant'], ligne['nom_eleve']), ('E1', 'TANKEU Sandrine'))
+        # Le compte élève voit sa propre fiche, et elle seule.
+        eleve = APIClient()
+        eleve.force_authenticate(user=User.objects.get_or_create(username='sandrine')[0])
+        fiches = eleve.get('/api/etudiants/').json()
+        self.assertEqual([e['mle_etudiant'] for e in fiches.get('results', fiches)], ['E1'])
+
+    def test_fiche_d_une_autre_ecole_ou_deja_reliee_refusee(self):
+        self.assertEqual(self.creer('pirate', 'X1').status_code, 400)
+        self.creer('sandrine', 'E1')
+        r = self.creer('double', 'E1')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('sandrine', str(r.content))
+        self.assertFalse(Utilisateur.objects.filter(login='double').exists())   # rien n'est créé
+
+    def test_changer_ou_retirer_la_fiche(self):
+        self.creer('compte', 'E1')
+        r = self.admin.patch('/api/utilisateurs/compte/', {'mle_etudiant': 'E2'}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.e1.refresh_from_db(); self.e2.refresh_from_db()
+        self.assertEqual((self.e1.utilisateur_id, self.e2.utilisateur_id), (None, 'compte'))
+        # Un compte qui n'est plus élève n'est plus relié à aucune fiche.
+        self.admin.patch('/api/utilisateurs/compte/', {'role': 'ENSEIGNANT'}, format='json')
+        self.e2.refresh_from_db()
+        self.assertIsNone(self.e2.utilisateur_id)
+
+    def test_commande_relier_comptes_eleves(self):
+        from io import StringIO
+        from django.core.management import call_command
+        from api.models import Etudiant
+        Utilisateur.objects.create(login='E2', passwd='x', nom_user='Quelconque', role='ETUDIANT', etablissement=self.ecole)
+        Utilisateur.objects.create(login='sandrine', passwd='x', nom_user='TANKEU Sandrine', role='ETUDIANT',
+                                   etablissement=self.ecole)
+        Utilisateur.objects.create(login='inconnu', passwd='x', nom_user='Personne Inconnue', role='ETUDIANT',
+                                   etablissement=self.ecole)
+        out = StringIO()
+        call_command('relier_comptes_eleves', stdout=out)              # aperçu : rien n'est gardé
+        self.assertFalse(Etudiant.objects.filter(utilisateur__isnull=False).exists())
+        call_command('relier_comptes_eleves', appliquer=True, stdout=out)
+        liens = dict(Etudiant.objects.filter(utilisateur__isnull=False).values_list('pk', 'utilisateur'))
+        self.assertEqual(liens, {'E2': 'E2', 'E1': 'sandrine'})           # par matricule, puis par nom
+        self.assertIn('inconnu', out.getvalue())
