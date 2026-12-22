@@ -9,7 +9,7 @@ import { useTr } from '../hooks/useTr';
 import { useApi } from '../hooks/useApi';
 import { LoadingState, ErrorState } from '../components/ApiState';
 import EmptyState from '../components/EmptyState';
-import api from '../services/api';
+import api, { BASE_URL, enTetesAuth } from '../services/api';
 
 const TRANCHE_AUDIT = 100;
 
@@ -70,8 +70,7 @@ export default function Audit() {
   const filtered = logs;
 
   const handleExport = () => {
-    const token = localStorage.getItem('sms_access');
-    fetch('http://localhost:8000/api/audit/export-csv/', { headers: { Authorization: `Bearer ${token}` } })
+    fetch(`${BASE_URL}/api/audit/export-csv/`, { headers: enTetesAuth() })
       .then(r => r.blob())
       .then(blob => {
         const a = document.createElement('a');

@@ -161,6 +161,17 @@ REST_FRAMEWORK = {
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
 }
 
+# ── Cache ─────────────────────────────────────────────────────────────────────
+# En base (table créée par `createcachetable`, voir docker-entrypoint.sh) : partagé par
+# tous les processus gunicorn, ce que n'est pas le cache mémoire par défaut. Sert aux
+# compteurs de tentatives de connexion (SmsLoginView).
+CACHES = {
+    'default': {
+        'BACKEND':  'django.core.cache.backends.db.DatabaseCache',
+        'LOCATION': 'sms_cache',
+    }
+}
+
 # ── Documentation API (drf-spectacular) ───────────────────────────────────────
 # Schéma OpenAPI généré automatiquement à partir des ViewSets/serializers.
 # UI interactive : /api/docs/ (Swagger) et /api/redoc/ (Redoc) — voir sms_backend/urls.py.

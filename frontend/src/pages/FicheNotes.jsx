@@ -30,11 +30,24 @@ const STATUT_COLORS = {
   VALIDE:    'badge-success',
   IMPORTE:   'badge-success',
 };
-const STATUT_LIBELLES = {
-  BROUILLON: ['Brouillon', 'Draft'], SOUMIS: ['Soumise au censeur', 'Submitted for review'],
-  VALIDE: ['Validée', 'Approved'], IMPORTE: ['Validée', 'Approved'],
+// Qui valide les fiches : le directeur au primaire, le censeur au secondaire, l'administration
+// au supérieur. [« soumise à … » fr, en, « … peut la rouvrir » fr, en].
+const VALIDEUR = {
+  PRIMAIRE:   ['au directeur', 'to the head teacher', 'Le directeur', 'The head teacher'],
+  SECONDAIRE: ['au censeur', 'to the vice-principal', 'Le censeur', 'The vice-principal'],
+  SUPERIEUR:  ["à l'administration", 'to the administration', "L'administration", 'The administration'],
 };
-const libStatut = (statut, tr) => (STATUT_LIBELLES[statut] ? tr(...STATUT_LIBELLES[statut]) : statut);
+const valideur = typeEtab => VALIDEUR[typeEtab] || VALIDEUR.SECONDAIRE;
+const STATUT_LIBELLES = {
+  BROUILLON: ['Brouillon', 'Draft'], VALIDE: ['Validée', 'Approved'], IMPORTE: ['Validée', 'Approved'],
+};
+const libStatut = (statut, tr, typeEtab) => {
+  if (statut === 'SOUMIS') {
+    const [fr, en] = valideur(typeEtab);
+    return tr(`Soumise ${fr}`, `Submitted ${en}`);
+  }
+  return STATUT_LIBELLES[statut] ? tr(...STATUT_LIBELLES[statut]) : statut;
+};
 
 // ── Modale saisie des notes ──────────────────────────────────────────────────
 // Notes saisies sur le barème de la fiche (ex : /10), converties sur 20 au report. Absent
@@ -93,7 +106,7 @@ function SaisieModal({ fiche, onClose, toast }) {
 
   const notes20 = details.filter(d => !d.absent && d.note !== '').map(d => sur20(d.note, bareme));
   const moy = notes20.length ? (notes20.reduce((a, b) => a + b, 0) / notes20.length).toFixed(2) : '—';
-  const repartition = { A: 0, ECA: 0, NA: 0 };
+  const repartition = { 'A+': 0, A: 0, ECA: 0, NA: 0 };
   notes20.forEach(n => { repartition[appreciationDepuisNote(n)]++; });
   const horsBareme = details.some(d => !d.absent && d.note !== '' && (Number(d.note) < 0 || Number(d.note) > bareme));
   const input = { padding: '4px 6px', background: 'var(--bg-darkest)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-primary)' };
@@ -119,15 +132,16 @@ function SaisieModal({ fiche, onClose, toast }) {
                 </span>
                 <span style={{ fontSize: 12, fontWeight: 700, display: 'flex', gap: 10, color: 'var(--green)' }}>
                   <span>{t.common.classAvg} : <strong>{moy}</strong>/20</span>
-                  {isPrimaire && ['A', 'ECA', 'NA'].map(a => (
+                  {isPrimaire && ['A+', 'A', 'ECA', 'NA'].map(a => (
                     <span key={a} style={{ color: 'var(--text-secondary)' }}>{a} : <strong style={{ color: 'var(--green)' }}>{repartition[a]}</strong></span>
                   ))}
                 </span>
               </div>
               {!modifiable && (
                 <div style={{ marginBottom: 10, fontSize: 12, color: 'var(--warning)' }}>
-                  <i className="fas fa-lock"></i> {tr('Fiche', 'Sheet')} {libStatut(fiche.statut, tr).toLowerCase()} : {tr('consultation seule.', 'read only.')}
-                  {fiche.statut !== 'BROUILLON' && tr(' Le censeur peut la rouvrir pour correction.', ' The vice-principal can reopen it for correction.')}
+                  <i className="fas fa-lock"></i> {tr('Fiche', 'Sheet')} {libStatut(fiche.statut, tr, typeEtab).toLowerCase()} : {tr('consultation seule.', 'read only.')}
+                  {fiche.statut !== 'BROUILLON' && tr(` ${valideur(typeEtab)[2]} peut la rouvrir pour correction.`,
+                                                      ` ${valideur(typeEtab)[3]} can reopen it for correction.`)}
                 </div>
               )}
               <div className="sms-table-wrap">
@@ -231,8 +245,8 @@ function Form({ item, onClose, onSave }) {
 
   useEffect(() => {
     Promise.all([
-      api.get('/api/matieres/?page_size=200'),
-      api.get('/api/classes/?page_size=100'),
+      api.get('/api/matieres/?page_size=5000'),
+      api.get('/api/classes/?page_size=5000'),
       api.get('/api/enseignants/?page_size=200'),
       api.get('/api/periodes/?page_size=50'),
       api.get('/api/type-evaluations/?page_size=50'),
@@ -350,6 +364,7 @@ const PAGE_SIZE = 25;
 export default function FicheNotes() {
   const { t, toast } = useApp();
   const tr = useTr();
+  const { typeEtab } = useEtablissement();
   const [saisieModal, setSaisieModal] = useState(null);
   const [enCours,     setEnCours]     = useState(null);
   const gestion = estGestionnaire();
@@ -366,7 +381,8 @@ export default function FicheNotes() {
   const { mutate: create } = useMutation(useCallback(d => ficheNotesService.create(d), []));
   const { mutate: remove } = useMutation(useCallback(d => ficheNotesService.delete(d.code_fiche), []));
 
-  // Circuit : l'enseignant soumet ; le censeur valide (notes reportées aussitôt) ou rouvre.
+  // Circuit : l'enseignant soumet ; le censeur (le directeur au primaire) valide — notes reportées
+  // aussitôt — ou rouvre.
   const lancer = async (fiche, action, message) => {
     setEnCours(`${action}-${fiche.code_fiche}`);
     try {
@@ -385,8 +401,8 @@ export default function FicheNotes() {
     { key: 'type',    label: t.fields.typeEval,   render: r => r.lib_type_eval || '—' },
     { accessor: 'date_evaluation', label: t.fields.date },
     { accessor: 'bareme', label: t.fields.bareme },
-    { key: 'statut',  label: t.fields.statut, searchValue: r => libStatut(r.statut, tr), render: r => (
-      <span className={`sms-badge ${STATUT_COLORS[r.statut] || 'badge-secondary'}`}>{libStatut(r.statut, tr)}</span>
+    { key: 'statut',  label: t.fields.statut, searchValue: r => libStatut(r.statut, tr, typeEtab), render: r => (
+      <span className={`sms-badge ${STATUT_COLORS[r.statut] || 'badge-secondary'}`}>{libStatut(r.statut, tr, typeEtab)}</span>
     )},
     { key: 'actions', label: '', render: r => {
       const bouton = (action, libelle, icone, style, message) => (
@@ -405,7 +421,7 @@ export default function FicheNotes() {
             <i className={ficheModifiable(r) ? 'fas fa-edit' : 'fas fa-eye'}></i> {ficheModifiable(r) ? tr('Saisir', 'Enter') : tr('Voir', 'View')}
           </button>
           {r.statut === 'BROUILLON' && !gestion && bouton('soumettre', tr('Soumettre', 'Submit'), 'fas fa-paper-plane',
-            { background: 'var(--warning)', color: '#fff', border: 'none' }, () => tr('Fiche soumise au censeur.', 'Sheet submitted for review.'))}
+            { background: 'var(--warning)', color: '#fff', border: 'none' }, () => tr(`Fiche soumise ${valideur(typeEtab)[0]}.`, `Sheet submitted ${valideur(typeEtab)[1]}.`))}
           {gestion && ['BROUILLON', 'SOUMIS'].includes(r.statut) && bouton('valider', tr('Valider', 'Approve'), 'fas fa-check',
             { background: 'var(--green)', color: '#fff', border: 'none' }, d => tr(`Fiche validée : ${d.imported} note(s) reportée(s).`, `Sheet approved: ${d.imported} grade(s) recorded.`))}
           {gestion && ['SOUMIS', 'VALIDE', 'IMPORTE'].includes(r.statut) && bouton('rouvrir', tr('Rouvrir', 'Reopen'), 'fas fa-unlock',
@@ -414,7 +430,7 @@ export default function FicheNotes() {
       );
     }},
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  ], [t, tr, enCours, gestion]);
+  ], [t, tr, enCours, gestion, typeEtab]);
 
   if (error) return <ErrorState message={error} onRetry={reload} />;
 

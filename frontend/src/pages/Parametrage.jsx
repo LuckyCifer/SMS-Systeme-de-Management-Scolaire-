@@ -625,7 +625,9 @@ const fmt = n => Number(n || 0).toLocaleString('fr-FR');
 function CalendrierTab() {
   const { t, lang, toast, user } = useApp();
   const tr = useTr();
-  const { typeEtab, systeme } = useEtablissement();
+  const { typeEtab, systeme, etab } = useEtablissement();
+  // Primaire : mois pour le carnet mensuel, séquences pour le bulletin par compétences.
+  const parMois = typeEtab === 'PRIMAIRE' && etab?.bulletin_primaire !== 'COMPETENCES';
   const labels = etabLabels(typeEtab, systeme, lang);
   const { data: annees,   reload: reA } = useApi(useCallback(() => anneeService.list({ page_size: 100 }), []));
   const { data: periodes, reload: reP } = useApi(useCallback(() => periodeService.list({ page_size: 200 }), []));
@@ -762,7 +764,7 @@ function CalendrierTab() {
           gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
           <i className="fas fa-layer-group" style={{ color: '#42a5f5' }}></i>
           <span style={{ fontSize: 13, flex: '1 1 260px' }}>
-            {typeEtab === 'PRIMAIRE'
+            {parMois
               ? tr("Créer automatiquement les mois (octobre à juin) des trimestres d'une année scolaire : le carnet de notes du primaire est mensuel. Les trimestres qui ont déjà des mois ne sont pas modifiés.",
                    'Automatically create the months (October to June) of the terms of a school year: the primary report book is monthly. Terms that already have months are left unchanged.')
               : tr("Créer automatiquement les 6 séquences (2 par trimestre) d'une année scolaire. Les trimestres qui ont déjà des séquences ne sont pas modifiés.",
@@ -777,15 +779,14 @@ function CalendrierTab() {
             onClick={async () => {
               setGenSeq(true);
               try {
-                const primaire = typeEtab === 'PRIMAIRE';
-                const { data } = await (primaire ? periodeService.genererMois(anneeSeq) : periodeService.genererSequences(anneeSeq));
-                toast.success(primaire ? tr(`${data.creees} mois créé(s)`, `${data.creees} month(s) created`)
+                const { data } = await (parMois ? periodeService.genererMois(anneeSeq) : periodeService.genererSequences(anneeSeq));
+                toast.success(parMois ? tr(`${data.creees} mois créé(s)`, `${data.creees} month(s) created`)
                                        : tr(`${data.creees} séquence(s) créée(s)`, `${data.creees} sequence(s) created`));
                 reP();
               } catch { toast.error(t.errors.saving); }
               finally { setGenSeq(false); }
             }}>
-            <i className="fas fa-magic"></i> {typeEtab === 'PRIMAIRE' ? tr('Générer les mois', 'Generate months')
+            <i className="fas fa-magic"></i> {parMois ? tr('Générer les mois', 'Generate months')
                                                                       : tr('Générer les séquences', 'Generate sequences')}
           </button>
         </div>

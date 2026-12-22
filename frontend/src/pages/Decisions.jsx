@@ -125,7 +125,7 @@ function Form({ item, onClose, onSave, labels }) {
   useEffect(() => {
     Promise.all([
       api.get('/api/etudiants/?page_size=5000'),   // tous les élèves de l'école
-      api.get('/api/classes/?page_size=100'),
+      api.get('/api/classes/?page_size=5000'),
       api.get('/api/annees/?page_size=20'),
     ]).then(([e, c, a]) => {
       setEts(e.data.results ?? e.data);
@@ -219,7 +219,7 @@ export default function Decisions() {
 
   const { data, loading, error, reload } = useApi(
     () => decisionService.list({
-      page_size: 200,
+      page_size: 5000,   // toutes les décisions : les compteurs portent sur l'ensemble
       ...(classeFilter ? { code_classe: classeFilter } : {}),
       ...(anneeFilter  ? { code_annee:  anneeFilter  } : {}),
       ...(depFilter    ? { code_dep:    depFilter    } : {}),
@@ -232,7 +232,7 @@ export default function Decisions() {
   const { mutate: remove } = useMutation(useCallback(d => decisionService.delete(d.code_decision), []));
 
   useEffect(() => {
-    api.get('/api/classes/?page_size=100').then(r => {
+    api.get('/api/classes/?page_size=5000').then(r => {
       const cls = r.data.results ?? r.data;
       setClasses(cls);
       setFilteredClasses(cls);
@@ -290,7 +290,7 @@ export default function Decisions() {
     { key: 'classe',  label: t.fields.classe,    render: r => r.lib_classe || r.code_classe },
     { key: 'annee',   label: t.fields.annee,     render: r => r.lib_annee || r.code_annee || '—' },
     { key: 'session', label: t.fields.session,   searchValue: r => r.session || '', render: r => r.session
-        ? <span className="sms-badge badge-info">{r.session}</span>
+        ? <span className="sms-badge badge-info">{r.session === 'RATTRAPAGE' ? tr('Rattrapage', 'Resit') : r.session === 'NORMALE' ? tr('Normale', 'Regular') : r.session}</span>
         : <span style={{ color:'var(--text-muted)' }}>—</span>
     },
     { accessor: 'moyenne_annuelle', label: t.common.moyenne, render: r => (
@@ -306,7 +306,8 @@ export default function Decisions() {
     { key: 'mention', label: t.fields.mention, searchValue: r => r.mention || '', render: r => r.mention ? <span className="sms-badge badge-info">{r.mention}</span> : '—' },
     { key: 'resultat', label: t.fields.resultat, searchValue: r => r.resultat || '', render: r => {
       const color = RESULTAT_COLORS[r.resultat] || 'badge-secondary';
-      return <span className={`sms-badge ${color}`}>{r.resultat}</span>;
+      const libelle = { ADMIS: t.status.admis, AJOURNE: t.status.ajourné, REDOUBLE: t.status.redoublé, EXCLU: t.status.exclu }[r.resultat];
+      return <span className={`sms-badge ${color}`}>{libelle || r.resultat}</span>;
     }},
     { key: 'rang', label: t.fields.rang, render: r => r.rang ? `${r.rang}/${r.effectif ?? '—'}` : '—' },
   ];

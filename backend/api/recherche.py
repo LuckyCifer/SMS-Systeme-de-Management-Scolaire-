@@ -8,6 +8,10 @@ choix de `search_fields`, un terme contenu dans le libellé d'un choix sélectio
 lignes portant ce code. La comparaison des libellés ignore la casse et les accents (comme
 la collation MySQL pour les champs texte).
 
+Libellés supplémentaires : une vue peut déclarer `libelles_recherche = {champ: {code: [libellés]}}`
+pour les libellés que l'interface affiche en plus de ceux du modèle (anglais, « Élève » avant
+le bac pour le rôle ETUDIANT…).
+
 Comme DRF : chaque terme doit se retrouver dans au moins un champ (ET entre les termes,
 OU entre les champs).
 """
@@ -47,6 +51,9 @@ class RechercheAvecLibelles(SearchFilter):
             champ = _champ(queryset.model, chemin)
             if champ is not None and champ.choices:
                 choix[chemin] = [(code, _normaliser(libelle)) for code, libelle in champ.flatchoices]
+        for chemin, extras in (getattr(view, 'libelles_recherche', None) or {}).items():
+            choix.setdefault(chemin, []).extend(
+                (code, _normaliser(libelle)) for code, libelles in extras.items() for libelle in libelles)
 
         for terme in termes:
             cle = _normaliser(terme)

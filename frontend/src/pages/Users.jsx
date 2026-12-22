@@ -1,11 +1,16 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { CrudTable, FormField } from '../components/CrudTable';
 import { useApp } from '../context/AppContext';
 import { useApi, useMutation } from '../hooks/useApi';
-import { utilisateurService } from '../services/endpoints';
+import { utilisateurService, etudiantService } from '../services/endpoints';
+import AutocompleteField from '../components/AutocompleteField';
 import { LoadingState, ErrorState } from '../components/ApiState';
 import { useEtablissement } from '../hooks/useEtablissement';
 import { etabLabels } from '../utils/etabLabels';
+import { useTr } from '../hooks/useTr';
+
+// Défilement infini : tranches de 50 comptes, recherche faite par le serveur.
+const PAGE_SIZE = 50;
 
 const R_STYLE = {
   SUPER_ADMIN:'badge-purple', ADMIN:'badge-danger', SCOLARITE:'badge-info', ENSEIGNANT:'badge-success',
@@ -13,28 +18,21 @@ const R_STYLE = {
   CENSEUR:'badge-info', SURVEILLANT_GENERAL:'badge-warning', APEE:'badge-purple',
 };
 
-const TYPE_ETAB_OPTS_USER = [
-  { value: '',           label: '— Tous types (SUPER_ADMIN) —' },
-  { value: 'PRIMAIRE',   label: 'Primaire' },
-  { value: 'SECONDAIRE', label: 'Secondaire' },
-  { value: 'SUPERIEUR',  label: 'Supérieur' },
-];
-
-function Form({ item, onClose, onSave, defaultTypeEtab }) {
+// Un compte appartient toujours à l'école connectée (le serveur l'impose) ; son type
+// d'établissement s'en déduit. Un SUPER_ADMIN n'appartient à aucune école.
+function Form({ item, onClose, onSave, typeEtab, nomEcole }) {
   const { t, lang } = useApp();
+  const tr = useTr();
   const [f, setF] = useState({
     login:    item?.login    || '',
     passwd:   '',
     role:     item?.role     || '',
     nom_user: item?.nom_user || '',
-    type_etab: item?.type_etab !== undefined ? item.type_etab : (defaultTypeEtab || ''),
+    mle_etudiant: item?.mle_etudiant || '',
   });
   const ch = e => setF({ ...f, [e.target.name]: e.target.value });
   const isSuperAdmin = f.role === 'SUPER_ADMIN';
-  // Le libellé "Étudiant"/"Élève" doit refléter le type_etab CHOISI dans ce formulaire
-  // (le compte créé peut appartenir à un établissement différent de celui actuellement
-  // connecté, seul un SUPER_ADMIN pouvant d'ailleurs faire ce choix librement).
-  const formLabels = etabLabels(f.type_etab || defaultTypeEtab, 'FRANCOPHONE', lang);
+  const formLabels = etabLabels(item?.type_etab || typeEtab, 'FRANCOPHONE', lang);
   const ROLES = [
     { value:'SUPER_ADMIN', label: 'Super Administrateur' },
     { value:'ADMIN',       label: t.roles.admin },
@@ -48,7 +46,12 @@ function Form({ item, onClose, onSave, defaultTypeEtab }) {
     { value:'APEE',                label: t.roles.apee },
   ];
   return (
-    <form onSubmit={e => { e.preventDefault(); onSave({ ...f, type_etab: isSuperAdmin ? null : (f.type_etab || null) }); }}>
+    <form onSubmit={e => {
+      e.preventDefault();
+      // La fiche n'est envoyée que pour un compte élève (le serveur délie les autres rôles).
+      const { mle_etudiant, ...reste } = f;
+      onSave(f.role === 'ETUDIANT' ? { ...reste, mle_etudiant: mle_etudiant || '' } : reste);
+    }}>
       <FormField label={t.fields.nomComplet} name="nom_user" value={f.nom_user} onChange={ch} required placeholder="Ex : Jean Dupont" />
       <div className="sms-form-row">
         <FormField label={t.fields.identifiant} name="login"  value={f.login}  onChange={ch} required placeholder="Ex : j.dupont" disabled={!!item} />
@@ -57,10 +60,10 @@ function Form({ item, onClose, onSave, defaultTypeEtab }) {
       <div className="sms-form-row">
         <FormField label={t.fields.role} name="role" type="select" value={f.role} onChange={ch} options={ROLES} required />
         {!isSuperAdmin && (
-          <FormField label={t.nav.typeEtab} name="type_etab" type="select"
-            value={f.type_etab} onChange={ch}
-            options={TYPE_ETAB_OPTS_USER.filter(o => o.value !== '')}
-            required={!isSuperAdmin} />
+          <div style={{ fontSize: 11, color: 'var(--text-muted)', alignSelf: 'flex-end', paddingBottom: 8 }}>
+            <i className="fas fa-school" style={{ marginRight: 5 }}></i>
+            {tr('École', 'School')} : {item?.lib_etablissement || nomEcole || '—'}
+          </div>
         )}
         {isSuperAdmin && (
           <div style={{ fontSize: 11, color: 'var(--text-muted)', alignSelf: 'flex-end', paddingBottom: 8 }}>
@@ -69,6 +72,22 @@ function Form({ item, onClose, onSave, defaultTypeEtab }) {
           </div>
         )}
       </div>
+      {/* Compte élève : relié à sa fiche, sans quoi il ne voit aucune donnée. */}
+      {f.role === 'ETUDIANT' && (
+        <>
+          <AutocompleteField
+            label={tr("Fiche de l'élève", "Pupil's record")} name="mle_etudiant" value={f.mle_etudiant} onChange={ch}
+            service={etudiantService} required
+            labelFn={e => `${(e.nom || '').toUpperCase()} ${e.prenom || ''} — ${e.mle_etudiant}`}
+            valueFn={e => e.mle_etudiant}
+            initialLabel={item?.mle_etudiant ? `${item.nom_eleve || ''} — ${item.mle_etudiant}` : ''}
+            placeholder={tr('Nom ou matricule…', 'Name or registration number…')} />
+          <small style={{ display:'block', marginTop:-6, marginBottom:8, fontSize:11, color:'var(--text-muted)' }}>
+            {tr("Le compte ne voit que les notes, absences et paiements de cet élève.",
+                "The account only sees this pupil's grades, absences and payments.")}
+          </small>
+        </>
+      )}
       <div className="sms-modal-footer" style={{ padding:'14px 0 0', border:'none' }}>
         <button type="button" className="sms-btn sms-btn-outline sms-btn-sm" onClick={onClose}>{t.common.cancel}</button>
         <button type="submit"  className="sms-btn sms-btn-primary sms-btn-sm"><i className="fas fa-save"></i> {t.common.save}</button>
@@ -79,8 +98,18 @@ function Form({ item, onClose, onSave, defaultTypeEtab }) {
 
 export default function Users() {
   const { t, toast, lang } = useApp();
-  const { typeEtab } = useEtablissement();
-  const { data, loading, error, reload } = useApi(() => utilisateurService.list());
+  const tr = useTr();
+  const { typeEtab, etab } = useEtablissement();
+  const [page,         setPage]         = useState(1);
+  const [serverSearch, setServerSearch] = useState('');
+  useEffect(() => { setPage(1); }, [serverSearch]);
+  const { data, count, loading, error, reload } = useApi(
+    () => utilisateurService.list({
+      page_size: PAGE_SIZE * page, page: 1,
+      ...(serverSearch ? { search: serverSearch } : {}),
+    }),
+    [page, serverSearch]
+  );
   const { mutate: create } = useMutation(useCallback((d) => utilisateurService.create(d), []));
   const { mutate: update } = useMutation(useCallback((d) => utilisateurService.update(d.login, d), []));
   const { mutate: remove } = useMutation(useCallback((d) => utilisateurService.delete(d.login), []));
@@ -108,23 +137,39 @@ export default function Users() {
     { key:'role', label: t.fields.role, searchValue: r => r.role || '', render: r => (
       <span className={`sms-badge ${R_STYLE[r.role]||'badge-secondary'}`}>{roleLabel(r)}</span>
     )},
-    { key:'type', label: "Type étab.", render: r => r.lib_type_etab
-        ? <span style={{ fontSize:10, color:'#7dd3fc' }}>{r.lib_type_etab}</span>
-        : <span style={{ fontSize:10, color:'var(--text-muted)', fontStyle:'italic' }}>Tous</span>
+    { key:'eleve', label: tr('Élève relié', 'Linked pupil'),
+      searchValue: r => `${r.nom_eleve || ''} ${r.mle_etudiant || ''}`,
+      render: r => r.role !== 'ETUDIANT' ? <span style={{ color:'var(--text-muted)' }}>—</span>
+        : r.mle_etudiant
+          ? <span style={{ fontSize:11 }}>{r.nom_eleve} <span style={{ color:'var(--text-muted)' }}>({r.mle_etudiant})</span></span>
+          : <span className="sms-badge badge-warning" title={tr("Ce compte ne voit aucune donnée tant qu'il n'est pas relié à une fiche.",
+                "This account sees no data until it is linked to a record.")}>
+              <i className="fas fa-exclamation-triangle" style={{ marginRight:4 }}></i>{tr('Non relié', 'Not linked')}
+            </span>
+    },
+    { key:'ecole', label: tr('École', 'School'), searchValue: r => r.lib_etablissement || '',
+      render: r => r.lib_etablissement
+        ? <span style={{ fontSize:11 }}>{r.lib_etablissement}</span>
+        : <span style={{ fontSize:10, color:'var(--text-muted)', fontStyle:'italic' }}>{tr('Toutes', 'All')}</span>
     },
   ];
 
-  if (loading) return <LoadingState />;
-  if (error)   return <ErrorState message={error} onRetry={reload} />;
+  if (loading && !data) return <LoadingState />;
+  if (error && !data) return <ErrorState message={error} onRetry={reload} />;
 
   return (
     <CrudTable
       title={t.pages.users.title} subtitle={t.pages.users.subtitle}
       icon="fas fa-users-cog" columns={COLS} data={data || []} addLabel={t.common.add}
+      totalCount={count}
+      serverSide serverPage={page}
+      serverPages={Math.max(1, Math.ceil((count || 0) / PAGE_SIZE))}
+      onServerPage={setPage} onServerSearch={setServerSearch}
+      rowKey="login"
       onAdd={async (d) => { try { await create(d); toast.success(t.toast.saved); reload(); } catch (e) { toast.error(e.message); } }}
       onEdit={async (d) => { try { await update(d); toast.success(t.toast.updated); reload(); } catch (e) { toast.error(e.message); } }}
       onDelete={async (d) => { try { await remove(d); toast.success(t.toast.deleted); reload(); } catch (e) { toast.error(e.message); } }}
-      renderForm={p => <Form {...p} defaultTypeEtab={typeEtab} />}
+      renderForm={p => <Form {...p} typeEtab={typeEtab} nomEcole={etab?.lib_etab} />}
     />
   );
 }

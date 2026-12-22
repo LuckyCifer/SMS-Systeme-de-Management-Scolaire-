@@ -28,18 +28,27 @@ export function CoursForm({ item, onClose, onSave, labels }) {
     credits:       item?.credits       ?? 0,
     note_elim:     item?.note_elim     ?? '',
     groupes:       item?.groupes       || '',
+    ue:            item?.ue            || '',
   });
   const ch = e => setF(prev => ({ ...prev, [e.target.name]: e.target.value }));
 
-  const { data: matieres }    = useApi(() => matiereService.list({ page_size: 200 }));
-  const { data: classes }     = useApi(() => classeService.list({ page_size: 100 }));
+  // Supérieur : unités d'enseignement de la classe et du semestre choisis (LMD).
+  const [ues, setUes] = useState([]);
+  useEffect(() => {
+    if (!labels.isSuperieur || !f.code_classe || !f.semestre) { setUes([]); return; }
+    api.get('/api/unites-enseignement/', { params: { code_classe: f.code_classe, semestre: f.semestre, page_size: 100 } })
+      .then(r => setUes(r.data.results ?? r.data)).catch(() => setUes([]));
+  }, [labels.isSuperieur, f.code_classe, f.semestre]);
+
+  const { data: matieres }    = useApi(() => matiereService.list({ page_size: 5000 }));
+  const { data: classes }     = useApi(() => classeService.list({ page_size: 5000 }));
   const { data: enseignants } = useApi(() => enseignantService.list({ page_size: 200 }));
   const { data: annees }      = useApi(() => anneeService.list({ page_size: 20 }));
 
   return (
     <form onSubmit={e => {
       e.preventDefault();
-      onSave({ ...f, mle_ens: f.mle_ens || null, note_elim: f.note_elim === '' ? null : f.note_elim });
+      onSave({ ...f, mle_ens: f.mle_ens || null, note_elim: f.note_elim === '' ? null : f.note_elim, ue: f.ue || null });
     }}>
       <div className="sms-form-row">
         <FormField
@@ -108,6 +117,16 @@ export function CoursForm({ item, onClose, onSave, labels }) {
           <strong>{t.nav.coefficients}</strong>{tr('.', ' page.')}
         </p>
       )}
+      {/* Unité d'enseignement — supérieur : ce cours en est un élément constitutif (ECUE) */}
+      {labels.isSuperieur && (
+        <FormField
+          label={tr("Unité d'enseignement (UE)", 'Teaching unit (UE)')} name="ue" type="select"
+          value={f.ue} onChange={ch}
+          options={ues.map(u => ({ value: u.id, label: `${u.code_ue} — ${u.lib_ue}` }))}
+          help={tr("UE de la classe et du semestre (page Unités d'enseignement). Sans UE, le cours forme sa propre unité.",
+                   'UE of the class and semester (Teaching units page). Without a UE, the course is a unit on its own.')}
+        />
+      )}
       {/* Note éliminatoire — supérieur : en dessous, pas de validation par compensation */}
       {labels.isSuperieur && (
         <FormField
@@ -167,7 +186,7 @@ export default function Cours() {
         setFilteredSp(sps);
       }).catch(() => {});
     } else {
-      api.get('/api/classes/?page_size=100').then(r => {
+      api.get('/api/classes/?page_size=5000').then(r => {
         setClasses(r.data.results ?? r.data);
       }).catch(() => {});
     }
@@ -213,7 +232,8 @@ export default function Cours() {
     { key: 'ens', label: t.fields.enseignant,  render: r => r.nom_ens || '—' },
     ...(labels.isSuperieur ? [{ key: 'sem', label: labels.semestreLabel, searchValue: r => r.semestre, render: r => (
       <span className="sms-badge badge-info">{r.semestre || '—'}</span>
-    )}] : []),
+    )}, { key: 'ue', label: 'UE', searchValue: r => `${r.code_ue || ''} ${r.lib_ue || ''}`,
+          render: r => r.lib_ue ? <span title={r.code_ue}>{r.lib_ue}</span> : <span style={{ color: 'var(--text-muted)' }}>—</span> }] : []),
     { key: 'ann', label: t.common.colYear,     render: r => r.lib_annee || r.code_annee || '—' },
     { key: 'qh',  label: t.pages.courses.quotaCol, render: r => r.quota_horaire ?? '—' },
     // Poids : crédits et note éliminatoire (supérieur) ; coefficients dans Paramétrage

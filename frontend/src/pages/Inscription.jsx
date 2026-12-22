@@ -95,8 +95,8 @@ function Form({ item, onClose, onSave, labels }) {
         {labels?.isSuperieur && (
           <FormField label={tr('Cycle', 'Cycle')} name="code_cycle" type="select" value={f.code_cycle} onChange={ch} required
             options={(cycles || []).map(c => ({ value: c.code_cycle, label: c.lib_cycle }))}
-            help={tr('BTS, Licence, Master… Seules les classes de ce cycle sont proposées.',
-                     'BTS, Bachelor, Master… Only the classes of this cycle are offered.')} />
+            help={tr("BTS, Licence, Master… Seules les classes de ce cycle sont proposées. Le BTS n'est pas obligatoire : en Licence, les classes des niveaux 1 et 2 sont aussi proposées (accès direct).",
+                     'BTS, Bachelor, Master… Only the classes of this cycle are offered. The BTS is optional: for a Bachelor, level 1 and 2 classes are offered too (direct entry).')} />
         )}
         <div className="sms-form-row">
           <AutocompleteField
@@ -337,8 +337,8 @@ export default function Inscription() {
     { key:'cls',  label: t.fields.classe,
       render: r => r.lib_classe || r.code_classe?.code_classe || r.code_classe },
     { key:'niv',  label: t.fields.niveau,
-      render: r => r.lib_niv_scolaire
-        ? <span className="sms-badge badge-secondary" style={{ fontSize: 10 }}>{r.lib_niv_scolaire}</span>
+      render: r => (r.lib_niveau_scolaire || r.lib_niv_scolaire)
+        ? <span className="sms-badge badge-secondary" style={{ fontSize: 10 }}>{r.lib_niveau_scolaire || r.lib_niv_scolaire}</span>
         : <span style={{ color: 'var(--text-muted)' }}>—</span>
     },
     { key:'ann',  label: t.fields.annee,
@@ -410,7 +410,7 @@ export default function Inscription() {
 
       <CrudTable
         title={t.pages.inscriptions.title}
-        subtitle={t.pages.inscriptions.subtitle}
+        subtitle={labels.isPreBac ? tr('Inscriptions des élèves par année scolaire', 'Pupil registrations by school year') : t.pages.inscriptions.subtitle}
         icon="fas fa-file-signature"
         columns={COLS}
         data={data || []}
@@ -418,7 +418,7 @@ export default function Inscription() {
         serverSide serverPage={page}
         serverPages={Math.max(1, Math.ceil((count || 0) / PAGE_SIZE))}
         onServerPage={setPage} onServerSearch={setServerSearch}
-        addLabel={t.pages.inscriptions.addLabel}
+        addLabel={labels.isPreBac ? tr('Inscrire un élève', 'Register a pupil') : t.pages.inscriptions.addLabel}
         exportCsvUrl={`/api/inscriptions/export-csv/${[depFilter && `code_dep=${depFilter}`, spFilter && `code_sp=${spFilter}`].filter(Boolean).join('&') ? '?' + [depFilter && `code_dep=${depFilter}`, spFilter && `code_sp=${spFilter}`].filter(Boolean).join('&') : ''}`}
         filters={
           <div className="flex gap-2 items-center" style={{ flexWrap: 'wrap' }}>
@@ -440,14 +440,6 @@ export default function Inscription() {
                 {filteredSp.map(s => <option key={s.code_sp} value={s.code_sp}>{s.lib_sp}</option>)}
               </select>
             </>}
-            {/* Série / Section — secondaire uniquement */}
-            {labels.isSecondaire && (
-              <select className="sms-input" style={{ height: 34, minWidth: 200, fontSize: 12 }}
-                value={depFilter} onChange={e => setDepFilter(e.target.value)}>
-                <option value="">{labels.allDepsLabel}</option>
-                {departements.map(d => <option key={d.code_dep} value={d.code_dep}>{d.lib_dep}</option>)}
-              </select>
-            )}
             {(depFilter || spFilter || cycleFilter) && (
               <button className="sms-btn-icon" onClick={() => { setDepFilter(''); setSpFilter(''); setCycleFilter(''); }} title={t.common.reset}>
                 <i className="fas fa-times"></i>

@@ -90,6 +90,18 @@ class PrimaireTest(TestCase):
         r = self.admin.post('/api/decisions/generer/', {'code_classe': 'CE1A', 'code_annee': '2026-2027'}, format='json')
         self.assertEqual(r.status_code, 200, r.data)
         self.assertEqual(Decision.objects.get(mle_etudiant='E0').resultat, 'ADMIS')   # (12 + 8) / 2 = 10
+        # Les documents (carnet, bulletin, relevé) lisent la décision d'UN élève : le filtre doit agir.
+        self.admin.post('/api/decisions/generer/', {'code_classe': 'CE1B', 'code_annee': '2026-2027'}, format='json')
+        r = self.admin.get('/api/decisions/', {'mle_etudiant': 'E1', 'code_annee': '2026-2027'})
+        self.assertEqual([d['mle_etudiant'] for d in r.data['results']], ['E1'])
+        r = self.admin.get('/api/inscriptions/', {'mle_etudiant': 'E1'})   # « Mon dossier »
+        self.assertEqual([i['mle_etudiant'] for i in r.data['results']], ['E1'])
+
+    # ── Tableau de bord ──────────────────────────────────────────────────────
+    def test_repartition_par_niveau_au_tableau_de_bord(self):
+        r = self.admin.get('/api/dashboard/stats/', {'code_annee': '2026-2027'})
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual([(d['lib_dep'], d['nb_et']) for d in r.data['repartition_deps']], [('CE1', 2)])
 
     # ── Niveaux officiels ────────────────────────────────────────────────────
     def test_niveaux_officiels(self):

@@ -21,7 +21,7 @@ from .models import (
     Examen, Epreuve, Convocation, RapportStatistique, RapportAssiduite,
     Decision, Diplome, CarteEtudiant, Stage, LettreAdmission,
     BadgeAcces, DocumentGenere, AuditLog,
-    NiveauScolaire, ConfigBulletin, CoefficientMatiere, ClotureNotes, Appel,
+    NiveauScolaire, ConfigBulletin, CoefficientMatiere, ClotureNotes, Appel, UniteEnseignement,
     PauseHoraire,
 )
 
@@ -140,6 +140,17 @@ class CycleSerializer(serializers.ModelSerializer):
         model = Cycle
         fields = '__all__'
 
+    def validate(self, data):
+        # Le BTS n'existe pas dans les universités publiques.
+        from .cycles import est_bts
+        from .mixins import trusted_etablissement_header
+        etab = Etablissement.objects.filter(pk=trusted_etablissement_header(self.context['request'])).first()
+        cycle = Cycle(code_cycle=data.get('code_cycle', getattr(self.instance, 'code_cycle', '')),
+                      lib_cycle=data.get('lib_cycle', getattr(self.instance, 'lib_cycle', '')))
+        if etab and etab.type_etab == 'SUPERIEUR' and etab.statut == 'PUBLIC' and est_bts(cycle):
+            raise serializers.ValidationError({'code_cycle': "Le BTS n'existe pas dans les universités publiques."})
+        return data
+
 class NiveauSerializer(serializers.ModelSerializer):
     lib_cycle   = serializers.CharField(source='code_cycle.lib_cycle',     read_only=True)
     lib_pension = serializers.CharField(source='code_pension.lib_pension', read_only=True)
@@ -155,6 +166,8 @@ class ClasseSerializer(serializers.ModelSerializer):
     lib_niv_scolaire = serializers.CharField(source='niveau_scolaire.lib_niveau', read_only=True)
     code_cycle       = serializers.CharField(source='code_niveau.code_cycle_id',  read_only=True, default=None)
     lib_cycle        = serializers.CharField(source='code_niveau.code_cycle.lib_cycle', read_only=True, default=None)
+    lib_sp           = serializers.CharField(source='code_sp.lib_sp', read_only=True, default=None)
+    lib_faculte      = serializers.CharField(source='code_dep.code_faculte.lib_faculte', read_only=True, default=None)
     nom_titulaire    = serializers.SerializerMethodField()
     class Meta:
         model = Classe
@@ -332,33 +345,51 @@ class EnseignantSerializer(serializers.ModelSerializer):
         return instance
 
 class UtilisateurSerializer(serializers.ModelSerializer):
-    lib_type_etab = serializers.CharField(source='type_etab.lib_type', read_only=True)
+    lib_etablissement = serializers.CharField(source='etablissement.lib_etab', read_only=True, default=None)
+    type_etab         = serializers.CharField(source='etablissement.type_etab', read_only=True, default=None)
+    # Compte ÉLÈVE : fiche reliée (Etudiant.utilisateur). Sans fiche, le compte ne voit rien.
+    mle_etudiant      = serializers.CharField(source='etudiant.mle_etudiant', read_only=True, default=None)
+    nom_eleve         = serializers.SerializerMethodField()
     class Meta:
         model = Utilisateur
-        fields = ['login', 'nom_user', 'role', 'etablissement', 'type_etab', 'lib_type_etab']
+        fields = ['login', 'nom_user', 'role', 'etablissement', 'lib_etablissement', 'type_etab',
+                  'mle_etudiant', 'nom_eleve']
+
+    def get_nom_eleve(self, obj):
+        e = getattr(obj, 'etudiant', None)
+        return f"{(e.nom or '').upper()} {e.prenom or ''}".strip() if e else None
 
 class UtilisateurCreateSerializer(serializers.ModelSerializer):
+    """Écriture d'un compte. L'école (et donc son type) n'est jamais choisie par le client :
+    la vue l'impose (école courante, aucune pour un SUPER_ADMIN), voir UtilisateurViewSet."""
+    # Compte ÉLÈVE : matricule de la fiche à relier ('' = délier). Traité par la vue
+    # (UtilisateurViewSet._relier_eleve), qui vérifie l'école et l'unicité du lien.
+    mle_etudiant = serializers.CharField(required=False, allow_blank=True, allow_null=True, write_only=True)
+
     class Meta:
         model = Utilisateur
-        fields = '__all__'
-        extra_kwargs = {'passwd': {'write_only': True}}
+        fields = ['login', 'passwd', 'nom_user', 'role', 'etablissement', 'mle_etudiant']
+        read_only_fields = ['etablissement']
+        # Mot de passe : obligatoire à la création, facultatif en modification (vide = inchangé).
+        extra_kwargs = {'passwd': {'write_only': True, 'required': False, 'allow_blank': True}}
 
     def validate(self, data):
-        role = data.get('role', getattr(self.instance, 'role', 'ETUDIANT'))
-        type_etab = data.get('type_etab', getattr(self.instance, 'type_etab', None))
-        if role != 'SUPER_ADMIN' and not type_etab:
-            raise serializers.ValidationError(
-                {'type_etab': "Requis pour les utilisateurs non super-administrateurs."}
-            )
+        if self.instance is None and not data.get('passwd'):
+            raise serializers.ValidationError({'passwd': "Le mot de passe est obligatoire."})
         return data
 
     def create(self, validated_data):
+        validated_data.pop('mle_etudiant', None)
         validated_data['passwd'] = make_password(validated_data['passwd'])
         return super().create(validated_data)
 
     def update(self, instance, validated_data):
-        if 'passwd' in validated_data:
+        validated_data.pop('mle_etudiant', None)
+        validated_data.pop('login', None)  # identifiant = clé primaire, non modifiable
+        if validated_data.get('passwd'):
             validated_data['passwd'] = make_password(validated_data['passwd'])
+        else:
+            validated_data.pop('passwd', None)
         return super().update(instance, validated_data)
 
 class TuteurSerializer(serializers.ModelSerializer):
@@ -454,6 +485,8 @@ class InscriptionSerializer(serializers.ModelSerializer):
     lib_classe          = serializers.CharField(source='code_classe.lib_classe',                     read_only=True)
     lib_annee           = serializers.CharField(source='code_annee.lib_annee',                       read_only=True)
     lib_niv_scolaire    = serializers.CharField(source='code_classe.code_niveau.lib_niveau',         read_only=True)
+    # Niveau national de la classe (6ème, CM1…) : le niveau interne est vide avant le bac.
+    lib_niveau_scolaire = serializers.CharField(source='code_classe.niveau_scolaire.lib_niveau', read_only=True, default=None)
     lib_cycle           = serializers.CharField(source='code_cycle.lib_cycle',                       read_only=True)
     statut_paiement     = serializers.SerializerMethodField()
     mt_paye_inscription = serializers.SerializerMethodField()
@@ -484,7 +517,8 @@ class InscriptionSerializer(serializers.ModelSerializer):
 
     def validate(self, data):
         # Supérieur : le cycle (BTS, Licence, Master…) est choisi à l'inscription. Il doit
-        # appartenir à l'école et correspondre à la classe ; sans choix, il est déduit de la
+        # appartenir à l'école et accueillir la classe (la sienne, ou une Licence en accès
+        # direct dans les niveaux du BTS : api/cycles.py) ; sans choix, il est déduit de la
         # classe. Le primaire et le secondaire n'en ont pas.
         from .mixins import trusted_etablissement_header, type_etab_courant
         request = self.context['request']
@@ -496,7 +530,8 @@ class InscriptionSerializer(serializers.ModelSerializer):
         cycle_classe = classe.code_niveau.code_cycle if classe and classe.code_niveau_id else None
         if cycle and cycle.etablissement_id and cycle.etablissement_id != trusted_etablissement_header(request):
             raise serializers.ValidationError({'code_cycle': "Ce cycle n'appartient pas à l'établissement."})
-        if cycle and cycle_classe and cycle.pk != cycle_classe.pk:
+        from .cycles import cycle_accepte_classe
+        if cycle and cycle_classe and not cycle_accepte_classe(cycle, classe):
             raise serializers.ValidationError({'code_classe':
                 f"La classe {classe.lib_classe} appartient au cycle {cycle_classe.lib_cycle}, pas au cycle {cycle.lib_cycle}."})
         if not cycle:
@@ -651,8 +686,39 @@ class QualificationSerializer(serializers.ModelSerializer):
         model = Qualification
         fields = '__all__'
 
+class UniteEnseignementSerializer(serializers.ModelSerializer):
+    """Unité d'enseignement (LMD) ; ses crédits sont la somme de ceux de ses ECUE (cours)."""
+    lib_classe = serializers.CharField(source='code_classe.lib_classe', read_only=True)
+    nb_ecues   = serializers.SerializerMethodField()
+    credits    = serializers.SerializerMethodField()
+
+    class Meta:
+        model  = UniteEnseignement
+        fields = '__all__'
+
+    def _ecues(self, obj):
+        annee = self.context['request'].query_params.get('code_annee') if 'request' in self.context else None
+        ecues = obj.ecues.all()
+        return [c for c in ecues if not annee or c.code_annee_id == annee]
+
+    def get_nb_ecues(self, obj):
+        return len(self._ecues(obj))
+
+    def get_credits(self, obj):
+        return sum(c.credits or 0 for c in self._ecues(obj))
+
+    def validate(self, data):
+        from .mixins import trusted_etablissement_header
+        classe = data.get('code_classe', getattr(self.instance, 'code_classe', None))
+        if classe and classe.etablissement_id != trusted_etablissement_header(self.context['request']):
+            raise serializers.ValidationError({'code_classe': "Cette classe n'appartient pas à l'établissement."})
+        return data
+
+
 class CoursSerializer(serializers.ModelSerializer):
     lib_matiere = serializers.CharField(source='code_matiere.lib_matiere', read_only=True)
+    code_ue     = serializers.CharField(source='ue.code_ue', read_only=True, default=None)
+    lib_ue      = serializers.CharField(source='ue.lib_ue', read_only=True, default=None)
     lib_classe  = serializers.CharField(source='code_classe.lib_classe',   read_only=True)
     nom_ens     = serializers.CharField(source='mle_ens.nom_ens',          read_only=True)
     lib_annee   = serializers.CharField(source='code_annee.lib_annee',     read_only=True)
@@ -672,8 +738,15 @@ class CoursSerializer(serializers.ModelSerializer):
             semestre = data.get('semestre', getattr(self.instance, 'semestre', None))
             if semestre not in ('S1', 'S2'):
                 raise serializers.ValidationError({'semestre': "Choisissez le semestre 1 ou 2."})
-        # Primaire : un cours sans enseignant revient au maître titulaire de la classe.
         classe = data.get('code_classe', getattr(self.instance, 'code_classe', None))
+        # Supérieur : l'UE d'un cours (ECUE) est une UE de sa classe et de son semestre.
+        ue = data.get('ue', getattr(self.instance, 'ue', None))
+        if ue is not None and type_etab != 'SUPERIEUR':
+            data['ue'] = None
+        elif ue is not None and (ue.code_classe_id != getattr(classe, 'pk', None)
+                                 or ue.semestre != data.get('semestre', getattr(self.instance, 'semestre', None))):
+            raise serializers.ValidationError({'ue': "Choisissez une UE de la même classe et du même semestre."})
+        # Primaire : un cours sans enseignant revient au maître titulaire de la classe.
         if type_etab == 'PRIMAIRE' and classe and classe.titulaire_id and not data.get('mle_ens', getattr(self.instance, 'mle_ens', None)):
             data['mle_ens'] = classe.titulaire
         return data

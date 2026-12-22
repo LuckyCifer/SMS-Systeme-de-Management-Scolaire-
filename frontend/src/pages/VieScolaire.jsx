@@ -58,7 +58,7 @@ function AppelDuJour({ labels }) {
   const [loading, setLoading] = useState(false);
   const [saving,  setSaving]  = useState(false);
   const [recherche, setRecherche] = useState('');
-  const { data: classes } = useApi(useCallback(() => classeService.list({ page_size: 300 }), []));
+  const { data: classes } = useApi(useCallback(() => classeService.list({ page_size: 5000 }), []));
 
   useEffect(() => {
     if (!classe) { setFeuille(null); return; }

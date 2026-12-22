@@ -61,7 +61,7 @@ def progression(classe):
         chiffres = re.search(r'\d+', ni.lib_niveau or '')
         rang = int(chiffres.group()) if chiffres else ni.pk
         cycle = '' if ni.type_etab == 'SUPERIEUR' else (ni.code_cycle_id or '')
-        return ('INTERNE', classe.systeme or '', cycle), rang
+        return ('INTERNE', cycle), rang
     if classe.niveau_scolaire_id:
         ns = classe.niveau_scolaire
         return (ns.type_etab, ns.systeme, ns.code_niveau.endswith('_TECH')), ns.ordre
@@ -75,13 +75,21 @@ def _suffixe(classe):
 
 
 def classe_suivante(classe, classes):
-    """Classe du niveau suivant la plus proche (même sous-système, série, filière, groupe)."""
+    """Classe du niveau suivant la plus proche (même sous-système, série, filière, groupe) ;
+    au supérieur, toujours dans le même département."""
     prog = progression(classe)
     if not prog:
         return None
     famille, rang = prog
     suivantes = [(p[1], c) for p, c in ((progression(c), c) for c in classes)
-                 if p and p[0] == famille and p[1] > rang]
+                 if p and p[0] == famille and p[1] > rang
+                 # Sous-système : seuls deux sous-systèmes renseignés et différents s'excluent
+                 # (une classe sans sous-système suit celui de l'école).
+                 and not (classe.systeme and c.systeme and c.systeme != classe.systeme)]
+    # Supérieur : on continue dans son département (filière). Sans niveau suivant dans le
+    # département, c'est une fin de cycle, et non un passage dans une autre filière.
+    if classe.code_dep_id and classe.etablissement.type_etab == 'SUPERIEUR':
+        suivantes = [(r, c) for r, c in suivantes if c.code_dep_id == classe.code_dep_id]
     if not suivantes:
         return None
     rang_suivant = min(r for r, _ in suivantes)
@@ -229,6 +237,17 @@ def proposer(etab_id, source, cible):
 
 
 # ── Validation ────────────────────────────────────────────────────────────────
+def cycle_de(ancienne, classe):
+    """
+    Supérieur : cycle de la nouvelle inscription. Celui de l'année précédente s'il accueille
+    la classe (un étudiant entré directement en Licence y reste), sinon celui de la classe
+    (le titulaire d'un BTS qui entre en Licence change de cycle).
+    """
+    from .cycles import cycle_accepte_classe
+    if ancienne.code_cycle_id and cycle_accepte_classe(ancienne.code_cycle, classe):
+        return ancienne.code_cycle
+    return classe.code_niveau.code_cycle if classe.code_niveau_id else None
+
 def _prefixe_facture(etab, annee):
     # REI-<école>-2728 pour 2027-2028
     return f"REI-{etab.code_etab}-{''.join(p[-2:] for p in annee.code_annee.split('-'))}-"
@@ -258,7 +277,7 @@ def reinscrire(etab, source, cible, lignes, tarifs):
     tarif = tarifs_enregistres(etab.code_etab, cible)
 
     anciens = {i.mle_etudiant_id: i for i in Inscription.objects.filter(etablissement=etab, code_annee=source)
-               .select_related('mle_etudiant')}
+               .select_related('mle_etudiant', 'code_cycle')}
     deja = set(Inscription.objects.filter(code_annee=cible).values_list('mle_etudiant_id', flat=True))
     vus, a_creer = set(), []
     for ligne in lignes or []:
@@ -282,7 +301,7 @@ def reinscrire(etab, source, cible, lignes, tarifs):
         Inscription.objects.create(
             mle_etudiant=etudiant, code_classe=classe, code_annee=cible, etablissement=etab,
             date_inscription=maintenant, mt_inscription=montant,
-            code_cycle=classe.code_niveau.code_cycle if etab.type_etab == 'SUPERIEUR' and classe.code_niveau_id else None,
+            code_cycle=cycle_de(anciens[etudiant.pk], classe) if etab.type_etab == 'SUPERIEUR' else None,
         )
         if montant:
             sequence += 1

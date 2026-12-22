@@ -17,6 +17,7 @@ const en = {
     planning:     'Schedule',
     vieScolaire:  'School life',
     reinscription: 'Re-enrolment',
+    unitesEnseignement: 'Teaching units',
     coefficients: 'Coefficients',
     users:        'Users',
     profile:      'Profile',
@@ -66,6 +67,7 @@ const en = {
     submit:      'Sign in',
     logout:      'Sign out',
     error:       'Invalid username or password.',
+    tooManyAttempts: 'Too many login attempts. Please try again in 15 minutes.',
     serverError: 'Server error. Please try again.',
     required:    'This field is required.',
     sessionExp:  'Session expired. Please sign in again.',
@@ -409,6 +411,7 @@ const en = {
 
   // ── Competency-based evaluation (reformed primary) ────────────────────────
   appreciations: {
+    'A+': 'Expert',
     A:   'Acquired',
     ECA: 'In progress',
     NA:  'Not acquired',
@@ -1052,9 +1055,9 @@ const en = {
     notFound:     'Resource not found.',
     forbidden:    'Access denied.',
     server:       'Server error. Check Django logs.',
-    network:      'Cannot reach the server. Make sure Django is running on localhost:8000.',
+    network:      'Cannot reach the server. Check your connection and try again.',
     session:      'Session expired. Please sign in again.',
-    timeout:      'Request timed out. Make sure Django is running on localhost:8000.',
+    timeout:      'Request timed out. Check your connection and try again.',
     invalid:      'Invalid data.',
     unexpected:   'Unexpected error.',
     loadingTitle: 'Loading error',

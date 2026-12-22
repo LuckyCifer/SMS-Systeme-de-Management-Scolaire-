@@ -18,6 +18,7 @@ const fr = {
     planning:     'Planning',
     vieScolaire:  'Vie scolaire',
     reinscription: 'Réinscriptions',
+    unitesEnseignement: "Unités d'enseignement",
     coefficients: 'Coefficients',
     users:        'Utilisateurs',
     profile:      'Profil',
@@ -67,6 +68,7 @@ const fr = {
     submit:      'Se connecter',
     logout:      'Déconnexion',
     error:       'Identifiant ou mot de passe incorrect.',
+    tooManyAttempts: 'Trop de tentatives de connexion. Réessayez dans 15 minutes.',
     serverError: 'Erreur serveur. Veuillez réessayer.',
     required:    'Ce champ est requis.',
     sessionExp:  'Session expirée. Veuillez vous reconnecter.',
@@ -425,6 +427,7 @@ const fr = {
 
   // ── Évaluation par compétences (primaire réformé) ─────────────────────────
   appreciations: {
+    'A+': 'Expert',
     A:   'Acquis',
     ECA: "En cours d'acquisition",
     NA:  'Non acquis',
@@ -1073,9 +1076,9 @@ const fr = {
     notFound:     'Ressource introuvable.',
     forbidden:    'Accès refusé.',
     server:       'Erreur serveur. Consultez les logs Django.',
-    network:      'Impossible de contacter le serveur. Vérifiez que Django tourne sur localhost:8000.',
+    network:      'Impossible de contacter le serveur. Vérifiez votre connexion puis réessayez.',
     session:      'Session expirée. Veuillez vous reconnecter.',
-    timeout:      'La requête a expiré. Vérifiez que Django tourne sur localhost:8000.',
+    timeout:      'La requête a expiré. Vérifiez votre connexion puis réessayez.',
     invalid:      'Données invalides.',
     unexpected:   'Erreur inattendue.',
     loadingTitle: 'Erreur de chargement',

@@ -32,7 +32,8 @@ from .utils import get_client_ip, log_action
 from . import vie_scolaire
 from . import horaires
 from . import reinscription
-from .notes import (calculer_resultats, deliberer, generer_mois, generer_sequences, series_du_niveau, importer_fiche,
+from .notes import (PREFIXE_SEQUENCE, calculer_resultats, deliberer, generer_mois, generer_sequences, series_du_niveau, importer_fiche,
+                    releve_lmd,
                     periode_close, verifier_periode_ouverte)
 from .permissions import RoleBasedPermission
 from .recherche import RechercheAvecLibelles
@@ -57,6 +58,7 @@ from .models import (
     Decision, Diplome, CarteEtudiant, Stage, LettreAdmission,
     BadgeAcces, DocumentGenere, AuditLog,
     NiveauScolaire, ConfigBulletin, CoefficientMatiere, ClotureNotes, Appel, PauseHoraire,
+    UniteEnseignement,
 )
 from .serializers import (
     TypeEtabSerializer, BatimentSerializer, SalleSerializer, JourSerializer,
@@ -82,7 +84,7 @@ from .serializers import (
     StageSerializer, LettreAdmissionSerializer, BadgeAccesSerializer,
     DocumentGenereSerializer, AuditLogSerializer,
     NiveauScolaireSerializer, ConfigBulletinSerializer, CoefficientMatiereSerializer, ClotureNotesSerializer, AppelSerializer,
-    PauseHoraireSerializer,
+    PauseHoraireSerializer, UniteEnseignementSerializer,
 )
 
 
@@ -230,6 +232,37 @@ class SMSBaseViewSet(viewsets.ModelViewSet):
 
 
 # ── Login SMS ─────────────────────────────────────────────────────────────────
+# ── Limitation des tentatives de connexion ───────────────────────────────────
+# Contre les essais de mots de passe en série : après ECHECS_MAX_IDENTIFIANT échecs sur
+# un même identifiant, ou ECHECS_MAX_IP depuis une même adresse, les connexions sont
+# refusées (429) pendant BLOCAGE_SECONDES. Une connexion réussie remet à zéro le compteur
+# de l'identifiant. Compteurs dans le cache Django (table partagée par tous les processus
+# du serveur, voir CACHES dans settings).
+ECHECS_MAX_IDENTIFIANT = 5
+ECHECS_MAX_IP          = 20
+BLOCAGE_SECONDES       = 15 * 60
+
+
+def _cles_connexion(request, login):
+    return f'connexion:id:{login.lower()}', f'connexion:ip:{get_client_ip(request)}'
+
+
+def _connexion_bloquee(request, login):
+    from django.core.cache import cache
+    cle_id, cle_ip = _cles_connexion(request, login)
+    return cache.get(cle_id, 0) >= ECHECS_MAX_IDENTIFIANT or cache.get(cle_ip, 0) >= ECHECS_MAX_IP
+
+
+def _noter_echec(request, login):
+    from django.core.cache import cache
+    for cle in _cles_connexion(request, login):
+        if not cache.add(cle, 1, BLOCAGE_SECONDES):
+            try:
+                cache.incr(cle)
+            except ValueError:          # expirée entre-temps
+                cache.set(cle, 1, BLOCAGE_SECONDES)
+
+
 @extend_schema(
     request=inline_serializer('SmsLoginRequest', {
         'login':    serializers.CharField(),
@@ -258,9 +291,18 @@ class SmsLoginView(APIView):
         if not login or not password:
             return Response({'detail': 'Identifiant et mot de passe requis.'},
                             status=status.HTTP_400_BAD_REQUEST)
+        if _connexion_bloquee(request, login):
+            AuditLog.objects.create(
+                utilisateur=login, action='LOGIN_FAILED', modele='Utilisateur',
+                objet_id=login, detail='Trop de tentatives : connexion bloquée',
+                ip_address=get_client_ip(request))
+            return Response({'detail': 'Trop de tentatives de connexion. Réessayez dans 15 minutes.',
+                             'code': 'TROP_DE_TENTATIVES'},
+                            status=status.HTTP_429_TOO_MANY_REQUESTS)
         try:
             user_sms = Utilisateur.objects.select_related('etablissement').get(login=login)
         except Utilisateur.DoesNotExist:
+            _noter_echec(request, login)
             AuditLog.objects.create(
                 utilisateur=login, action='LOGIN_FAILED', modele='Utilisateur',
                 objet_id=login, detail='Utilisateur inexistant',
@@ -271,12 +313,15 @@ class SmsLoginView(APIView):
         passwd_ok = check_password(password, user_sms.passwd or '')
 
         if not passwd_ok:
+            _noter_echec(request, login)
             AuditLog.objects.create(
                 utilisateur=login, action='LOGIN_FAILED', modele='Utilisateur',
                 objet_id=login, detail='Mot de passe incorrect',
                 ip_address=get_client_ip(request), etablissement_id=user_sms.etablissement_id)
             return Response({'detail': 'Identifiant ou mot de passe incorrect.'},
                             status=status.HTTP_401_UNAUTHORIZED)
+        from django.core.cache import cache
+        cache.delete(_cles_connexion(request, login)[0])
 
         django_user, _ = User.objects.get_or_create(
             username=login,
@@ -638,9 +683,17 @@ class ClasseViewSet(EtablissementFilterMixin, SMSBaseViewSet):
 
     def get_queryset(self):
         qs = super().get_queryset()
-        # Supérieur : classes d'un cycle (formulaire d'inscription).
+        # Supérieur : classes qu'un cycle accueille (formulaire d'inscription) : les siennes et,
+        # pour une Licence, celles des niveaux qui la précèdent (accès direct, voir api/cycles.py).
         code_cycle = self.request.query_params.get('code_cycle')
-        return qs.filter(code_niveau__code_cycle=code_cycle) if code_cycle else qs
+        cycle = Cycle.objects.filter(pk=code_cycle).first() if code_cycle else None
+        if not code_cycle:
+            return qs
+        if not cycle:
+            return qs.none()
+        from .cycles import cycle_accepte_classe
+        classes = qs.select_related('code_niveau__code_cycle').exclude(code_niveau__code_cycle__isnull=True)
+        return qs.filter(pk__in=[c.pk for c in classes if cycle_accepte_classe(cycle, c)])
 
     @action(detail=True, methods=['get'], url_path='export-csv')
     def export_csv(self, request, pk=None):
@@ -1246,7 +1299,18 @@ class EnseignantViewSet(EtablissementFilterMixin, SMSBaseViewSet):
         return Response(SeanceSerializer(qs, many=True).data)
 
 class UtilisateurViewSet(viewsets.ModelViewSet):
-    queryset = Utilisateur.objects.select_related('type_etab', 'etablissement').all()
+    queryset = Utilisateur.objects.select_related('type_etab', 'etablissement', 'etudiant').all()
+    # Recherche serveur sur toutes les colonnes affichées (« Élève » trouve le rôle ETUDIANT),
+    # y compris le nom et le matricule de l'élève relié.
+    search_fields = ['login', 'nom_user', 'role', 'etablissement__lib_etab',
+                     'etudiant__nom', 'etudiant__prenom', 'etudiant__mle_etudiant']
+    # Libellés des rôles affichés par la page (Users.jsx, i18n) en plus de ceux du modèle.
+    libelles_recherche = {'role': {
+        'ETUDIANT': ['Élève', 'Pupil', 'Student'], 'ADMIN': ['Administrator'],
+        'SCOLARITE': ['Academic Affairs'], 'ENSEIGNANT': ['Teacher'], 'COMPTABLE': ['Accountant'],
+        'CENSEUR': ['Vice-Principal (Studies)'], 'SURVEILLANT_GENERAL': ['Discipline Officer'],
+        'APEE': ['PTA Representative'],
+    }}
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -1282,13 +1346,80 @@ class UtilisateurViewSet(viewsets.ModelViewSet):
             return [IsAuthenticated(), IsAdminOrSuperAdmin()]
         return [IsAuthenticated()]
 
+    # ── Rattachement et protection des comptes ───────────────────────────────
+    # Un compte appartient à l'école courante (son type s'en déduit) ; un SUPER_ADMIN à
+    # aucune. Seul un SUPER_ADMIN crée, modifie ou supprime un compte SUPER_ADMIN.
+    def _ecole_du_compte(self, role):
+        from rest_framework.exceptions import PermissionDenied, ValidationError
+        if role == 'SUPER_ADMIN':
+            if not is_super_admin(self.request):
+                raise PermissionDenied("Seul un super-administrateur peut gérer un compte super-administrateur.")
+            return None
+        etab_id = trusted_etablissement_header(self.request)
+        if not etab_id:
+            raise ValidationError({'etablissement': "Aucune école connectée."})
+        return etab_id
+
+    def _fiche_eleve(self, serializer, etab_id, compte=None):
+        """Fiche demandée pour un compte ÉLÈVE : (fourni, Etudiant | None). Erreur 400 si la
+        fiche n'est pas de l'école du compte ou si elle est déjà reliée à un autre compte."""
+        from rest_framework.exceptions import ValidationError
+        if 'mle_etudiant' not in serializer.validated_data:
+            return False, None
+        mle = (serializer.validated_data.get('mle_etudiant') or '').strip()
+        if not mle:
+            return True, None
+        fiche = Etudiant.objects.filter(pk=mle, etablissement_id=etab_id).select_related('utilisateur').first()
+        if not fiche:
+            raise ValidationError({'mle_etudiant': "Aucun élève de cette école n'a ce matricule."})
+        if fiche.utilisateur_id and (compte is None or fiche.utilisateur_id != compte.login):
+            raise ValidationError({'mle_etudiant': f"Cet élève est déjà relié au compte « {fiche.utilisateur_id} »."})
+        return True, fiche
+
+    def _relier_eleve(self, compte, fourni, fiche):
+        """Relie le compte ÉLÈVE à sa fiche (un compte ↔ une fiche) ; un compte d'un autre
+        rôle, ou une fiche vide demandée, n'est relié à aucune fiche."""
+        if compte.role != 'ETUDIANT' or fourni:
+            Etudiant.objects.filter(utilisateur=compte).exclude(pk=getattr(fiche, 'pk', None)).update(utilisateur=None)
+        if compte.role == 'ETUDIANT' and fiche:
+            fiche.utilisateur = compte
+            fiche.save(update_fields=['utilisateur'])
+
     def perform_create(self, serializer):
-        instance = serializer.save()
-        log_action(self.request, 'CREATE', 'Utilisateur', instance.login)
+        from django.db import transaction
+        role = serializer.validated_data.get('role', 'ETUDIANT')
+        etab_id = self._ecole_du_compte(role)
+        fourni, fiche = self._fiche_eleve(serializer, etab_id) if role == 'ETUDIANT' else (False, None)
+        with transaction.atomic():
+            instance = serializer.save(etablissement_id=etab_id, type_etab=None)
+            self._relier_eleve(instance, fourni, fiche)
+        log_action(self.request, 'CREATE', 'Utilisateur', instance.login,
+                   f'Relié à l\'élève {fiche.pk}' if fiche else '')
 
     def perform_update(self, serializer):
-        instance = serializer.save()
-        log_action(self.request, 'UPDATE', 'Utilisateur', instance.login)
+        from rest_framework.exceptions import PermissionDenied
+        ancien = serializer.instance
+        if ancien.role == 'SUPER_ADMIN' and not is_super_admin(self.request):
+            raise PermissionDenied("Seul un super-administrateur peut modifier ce compte.")
+        role = serializer.validated_data.get('role', ancien.role)
+        if role == ancien.role and role != 'SUPER_ADMIN' and ancien.etablissement_id:
+            etab_id = ancien.etablissement_id  # le compte reste dans son école
+        else:
+            etab_id = self._ecole_du_compte(role)
+        from django.db import transaction
+        fourni, fiche = (self._fiche_eleve(serializer, etab_id, ancien) if role == 'ETUDIANT' else (False, None))
+        with transaction.atomic():
+            instance = serializer.save(etablissement_id=etab_id, type_etab=None)
+            self._relier_eleve(instance, fourni, fiche)
+        log_action(self.request, 'UPDATE', 'Utilisateur', instance.login,
+                   f'Relié à l\'élève {fiche.pk}' if fiche else '')
+
+    def perform_destroy(self, instance):
+        from rest_framework.exceptions import PermissionDenied
+        if instance.role == 'SUPER_ADMIN' and not is_super_admin(self.request):
+            raise PermissionDenied("Seul un super-administrateur peut supprimer ce compte.")
+        log_action(self.request, 'DELETE', 'Utilisateur', instance.login)
+        instance.delete()
 
 class TuteurViewSet(EtablissementFilterMixin, SMSBaseViewSet):
     interdit_etudiant = True  # données réservées au personnel
@@ -1386,6 +1517,40 @@ class FraisViewSet(EtablissementFilterMixin, SMSBaseViewSet):
         return qs
     filterset_fields = ['type_frais', 'code_annee']
 
+# ── Dossiers de paiement ──────────────────────────────────────────────────────
+
+def compter_dossiers_paiement(qs):
+    """Compte les paiements par dossier (élève × année × type), toutes tranches réunies.
+
+    Un dossier est payé si toutes ses tranches le sont, impayé si aucune ne l'est,
+    partiel sinon. Les tranches annulées ou remboursées sont ignorées.
+    `nb_inscriptions` = élèves distincts ayant un paiement d'inscription.
+    """
+    dossiers = (
+        qs.exclude(statut__in=('ANNULE', 'REMBOURSE'))
+        .values('mle_etudiant', 'code_annee', 'type_paiement')
+        .annotate(
+            n=Count('code_paiement'),
+            n_paye=Count('code_paiement', filter=Q(statut='PAYE')),
+            n_impaye=Count('code_paiement', filter=Q(statut='IMPAYE')),
+        )
+        .order_by()
+    )
+    res = {'nb_payes': 0, 'nb_partiels': 0, 'nb_impayes': 0}
+    inscrits = set()
+    for d in dossiers:
+        if d['n_paye'] == d['n']:
+            res['nb_payes'] += 1
+        elif d['n_impaye'] == d['n']:
+            res['nb_impayes'] += 1
+        else:
+            res['nb_partiels'] += 1
+        if d['type_paiement'] == 'INSCRIPTION':
+            inscrits.add(d['mle_etudiant'])
+    res['nb_inscriptions'] = len(inscrits)
+    return res
+
+
 class InscriptionViewSet(EtablissementFilterMixin, SMSBaseViewSet):
     etudiant_lookup = 'mle_etudiant'
     queryset         = Inscription.objects.select_related(
@@ -1393,7 +1558,7 @@ class InscriptionViewSet(EtablissementFilterMixin, SMSBaseViewSet):
     serializer_class = InscriptionSerializer
     search_fields    = ['mle_etudiant__nom', 'mle_etudiant__prenom', 'mle_etudiant__mle_etudiant',
                         'code_classe__lib_classe', 'code_cycle__lib_cycle', 'code_annee__lib_annee']
-    filterset_fields = ['code_classe', 'code_annee', 'code_cycle']
+    filterset_fields = ['code_classe', 'code_annee', 'code_cycle', 'mle_etudiant']
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -1520,14 +1685,10 @@ class PaiementViewSet(EtablissementFilterMixin, SMSBaseViewSet):
     @action(detail=False, methods=['get'], url_path='stats')
     def stats(self, request):
         qs = self.filter_queryset(self.get_queryset())
-        result = qs.aggregate(
-            nb_payes=Count('code_paiement', filter=Q(statut='PAYE')),
-            nb_partiels=Count('code_paiement', filter=Q(statut='PARTIEL')),
-            nb_impayes=Count('code_paiement', filter=Q(statut='IMPAYE')),
-            total_encaisse=Sum('mt_paiement', filter=Q(statut='PAYE')),
-            nb_inscriptions=Count('code_paiement', filter=Q(type_paiement='INSCRIPTION')),
-        )
-        result['total_encaisse'] = result['total_encaisse'] or 0
+        # Une scolarité ou une inscription réglée en plusieurs tranches compte pour un seul
+        # paiement : les compteurs portent sur les dossiers (élève × année × type), pas les tranches.
+        result = compter_dossiers_paiement(qs)
+        result['total_encaisse'] = qs.aggregate(t=Sum('mt_paiement', filter=Q(statut='PAYE')))['t'] or 0
         return Response(result)
 
     @action(detail=False, methods=['get'], url_path='export-csv')
@@ -1662,11 +1823,13 @@ class QualificationViewSet(EtablissementParRelationMixin, SMSBaseViewSet):
     filterset_fields = ['mle_ens', 'code_matiere']
 
 class CoursViewSet(EtablissementFilterMixin, SMSBaseViewSet):
-    queryset         = Cours.objects.select_related('code_matiere', 'code_classe', 'mle_ens', 'code_annee')                             .order_by('code_classe__lib_classe', 'code_matiere__lib_matiere', 'id')
+    queryset         = (Cours.objects.select_related('code_matiere', 'code_classe', 'mle_ens', 'code_annee', 'ue')
+                        .order_by('code_classe__lib_classe', 'code_matiere__lib_matiere', 'id'))
     serializer_class = CoursSerializer
-    filterset_fields = ['code_classe', 'code_matiere', 'mle_ens', 'semestre', 'code_annee']
+    filterset_fields = ['code_classe', 'code_matiere', 'mle_ens', 'semestre', 'code_annee', 'ue']
     search_fields    = ['code_matiere__lib_matiere', 'code_matiere__code_matiere', 'code_classe__lib_classe',
-                        'mle_ens__nom_ens', 'mle_ens__prenom_ens', 'semestre', 'code_annee__lib_annee']
+                        'mle_ens__nom_ens', 'mle_ens__prenom_ens', 'semestre', 'code_annee__lib_annee',
+                        'ue__code_ue', 'ue__lib_ue']
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -1686,11 +1849,13 @@ class PeriodeViewSet(SMSBaseViewSet):
 
     @action(detail=False, methods=['post'], url_path='generer-sequences')
     def generer_sequences(self, request):
-        """Crée les 6 séquences du secondaire (2 par trimestre) pour l'année donnée."""
+        """Crée les 6 séquences (2 par trimestre) pour l'année donnée : secondaire, ou
+        primaire au bulletin par compétences (selon l'école connectée)."""
         code_annee = request.data.get('code_annee')
         if not code_annee:
             return Response({'error': 'code_annee est requis.'}, status=status.HTTP_400_BAD_REQUEST)
-        creees = generer_sequences(code_annee)
+        primaire = type_etab_courant(request) == 'PRIMAIRE'
+        creees = generer_sequences(code_annee, 'PRIMAIRE' if primaire else 'SECONDAIRE')
         log_action(request, 'CREATE', 'Periode', code_annee, f'{creees} séquences générées')
         return Response({'creees': creees})
 
@@ -1709,7 +1874,20 @@ class PeriodeViewSet(SMSBaseViewSet):
         type_str = _resolve_type_etab_str(self.request)
         if type_str:
             from django.db.models import Q
-            return qs.filter(Q(type_etab=type_str) | Q(type_etab__isnull=True))
+            qs = qs.filter(Q(type_etab=type_str) | Q(type_etab__isnull=True))
+        if type_str == 'PRIMAIRE':
+            # Sous-périodes du modèle de bulletin de l'école seulement : les mois pour le
+            # carnet mensuel, les séquences pour le bulletin par compétences. Une école passée
+            # aux compétences garde les mois des trimestres sans séquences (années d'avant).
+            from django.db.models import Q
+            modele = (Etablissement.objects.filter(pk=trusted_etablissement_header(self.request))
+                      .values_list('bulletin_primaire', flat=True).first())
+            sequence = Q(periode_parent__isnull=False, lib_periode__startswith=PREFIXE_SEQUENCE)
+            if modele == 'COMPETENCES':
+                avec_sequences = Periode.objects.filter(sous_periodes__lib_periode__startswith=PREFIXE_SEQUENCE)
+                qs = qs.exclude(Q(periode_parent__in=avec_sequences) & ~Q(lib_periode__startswith=PREFIXE_SEQUENCE))
+            else:
+                qs = qs.exclude(sequence)
         return qs
 
 class EvaluationViewSet(EtablissementFilterMixin, SMSBaseViewSet):
@@ -1817,6 +1995,32 @@ class EvaluationViewSet(EtablissementFilterMixin, SMSBaseViewSet):
                                            code_annee=code_annee)
         except Periode.DoesNotExist:
             return Response({'error': 'Période introuvable.'}, status=status.HTTP_404_NOT_FOUND)
+        if mle_etudiant:
+            resultats = [r for r in resultats if r['mle_etudiant'] == mle_etudiant]
+        return Response(resultats)
+
+    @action(detail=False, methods=['get'], url_path='releve')
+    def releve(self, request):
+        """
+        Supérieur : relevé de notes LMD d'une classe pour une année (UE, ECUE, crédits,
+        grades, MGP, moyennes semestrielles et annuelle) — voir notes.releve_lmd.
+        Query params : code_classe et code_annee (requis), mle_etudiant (optionnel).
+        """
+        code_classe = request.query_params.get('code_classe')
+        code_annee  = request.query_params.get('code_annee')
+        mle_etudiant = request.query_params.get('mle_etudiant')
+        if not code_classe or not code_annee:
+            return Response({'error': 'code_classe et code_annee sont requis.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not _scoped_queryset(ClasseViewSet, request).filter(pk=code_classe).exists():
+            return Response({'error': 'Classe introuvable.'}, status=status.HTTP_404_NOT_FOUND)
+        base = self.get_queryset()
+        if is_etudiant(request):
+            etudiant = get_etudiant_profile(request)
+            if not etudiant:
+                return Response([])
+            mle_etudiant = etudiant.pk
+            base = Evaluation.objects.filter(etablissement_id=self.get_etablissement_id())
+        resultats = releve_lmd(base, code_classe, code_annee)
         if mle_etudiant:
             resultats = [r for r in resultats if r['mle_etudiant'] == mle_etudiant]
         return Response(resultats)
@@ -2004,10 +2208,12 @@ class FicheNotesViewSet(EtablissementFilterMixin, SMSBaseViewSet):
         from rest_framework.exceptions import PermissionDenied
         profile = get_utilisateur_profile(self.request)
         gestion = bool(profile and profile.role in ROLES_GESTION_NOTES)
+        # Qui valide : le directeur au primaire, le censeur ailleurs.
+        valideur = 'au directeur' if fiche.etablissement and fiche.etablissement.type_etab == 'PRIMAIRE' else 'au censeur'
         if fiche.statut in ('VALIDE', 'IMPORTE'):
-            raise PermissionDenied('Fiche validée : demandez sa réouverture au censeur pour la modifier.')
+            raise PermissionDenied(f'Fiche validée : demandez sa réouverture {valideur} pour la modifier.')
         if fiche.statut == 'SOUMIS' and not gestion:
-            raise PermissionDenied('Fiche soumise au censeur : elle ne peut plus être modifiée par l\'enseignant.')
+            raise PermissionDenied(f"Fiche soumise {valideur} : elle ne peut plus être modifiée par l'enseignant.")
         verifier_periode_ouverte(fiche.code_classe_id, fiche.code_periode_id)
 
     @action(detail=True, methods=['post'], url_path='saisir')
@@ -2067,7 +2273,7 @@ class FicheNotesViewSet(EtablissementFilterMixin, SMSBaseViewSet):
                             status=status.HTTP_400_BAD_REQUEST)
         fiche.statut = 'SOUMIS'
         fiche.save(update_fields=['statut'])
-        log_action(request, 'UPDATE', 'FicheNotes', pk, 'Fiche soumise au censeur')
+        log_action(request, 'UPDATE', 'FicheNotes', pk, 'Fiche soumise pour validation')
         return Response({'statut': fiche.statut})
 
     @action(detail=True, methods=['post'], url_path='valider')
@@ -2123,6 +2329,15 @@ class FicheNotesDetailViewSet(EtablissementParRelationMixin, SMSBaseViewSet):
     queryset         = FicheNotesDetail.objects.select_related('code_fiche', 'mle_etudiant').all()
     serializer_class = FicheNotesDetailSerializer
     filterset_fields = ['code_fiche', 'mle_etudiant', 'absent']
+
+
+# ── Supérieur : unités d'enseignement (LMD) ───────────────────────────────────
+class UniteEnseignementViewSet(EtablissementFilterMixin, SMSBaseViewSet):
+    """UE d'une classe et d'un semestre ; leurs ECUE sont les cours qui les désignent."""
+    queryset         = UniteEnseignement.objects.select_related('code_classe').prefetch_related('ecues').all()
+    serializer_class = UniteEnseignementSerializer
+    filterset_fields = ['code_classe', 'semestre']
+    search_fields    = ['code_ue', 'lib_ue', 'code_classe__lib_classe']
 
 
 # ── Planning & Rapports ───────────────────────────────────────────────────────
@@ -2892,7 +3107,7 @@ class DecisionViewSet(EtablissementFilterMixin, SMSBaseViewSet):
         'mle_etudiant', 'code_annee', 'code_classe').all()
     serializer_class = DecisionSerializer
     search_fields    = ['mle_etudiant__nom']
-    filterset_fields = ['code_annee', 'code_classe', 'resultat', 'mention', 'session']
+    filterset_fields = ['code_annee', 'code_classe', 'resultat', 'mention', 'session', 'mle_etudiant']
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -2981,7 +3196,7 @@ class StageViewSet(EtablissementFilterMixin, SMSBaseViewSet):
     queryset         = Stage.objects.select_related('mle_etudiant').all()
     serializer_class = StageSerializer
     search_fields    = ['entreprise', 'sujet', 'tuteur_entreprise', 'type_stage', 'statut', 'mle_etudiant__nom', 'mle_etudiant__prenom', 'mle_etudiant__mle_etudiant']
-    filterset_fields = ['code_annee', 'type_stage', 'statut', 'certificat_emis']
+    filterset_fields = ['code_annee', 'type_stage', 'statut', 'certificat_emis', 'mle_etudiant']
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -3259,12 +3474,18 @@ class DashboardStatsView(APIView):
         from datetime import date
 
         f = self._etab_filter(request)
+        # Année du bandeau (?code_annee=), sinon l'année en cours.
+        code_annee = (request.query_params.get('code_annee')
+                      or Annee.objects.filter(statut='EN COURS').values_list('code_annee', flat=True).first())
 
         # ── Comptages simples ─────────────────────────────────────────────────
         nb_etudiants    = Etudiant.objects.filter(**f).count()
         nb_enseignants  = Enseignant.objects.filter(**f).count()
         nb_classes      = Classe.objects.filter(**f).count()
-        nb_inscriptions = Inscription.objects.filter(**f).count()
+        # Élèves inscrits dans l'année : jamais plus que d'élèves, quelles que soient
+        # les années passées ou les tranches de paiement.
+        nb_inscriptions = (Inscription.objects.filter(**f, code_annee=code_annee)
+                           .values('mle_etudiant').distinct().count())
         nb_seances      = Seance.objects.filter(**f).count()
         nb_decisions    = Decision.objects.filter(**f).count()
         nb_stages       = Stage.objects.filter(statut='EN_COURS', **f).count()
@@ -3286,10 +3507,8 @@ class DashboardStatsView(APIView):
             if eval_agg['total'] else None
         )
 
-        # ── Paiements : nombre d'impayés (1 query) ────────────────────────────
-        paiement_agg = Paiement.objects.filter(**f).aggregate(
-            nb_impayes=Count('code_paiement', filter=Q(statut='IMPAYE')),
-        )
+        # ── Paiements : dossiers impayés (toutes tranches réunies) ────────────
+        paiement_agg = compter_dossiers_paiement(Paiement.objects.filter(**f))
 
         # ── Factures : solde + taux de recouvrement (1 query) ─────────────────
         facture_agg = Facture.objects.filter(**f).aggregate(
@@ -3303,13 +3522,24 @@ class DashboardStatsView(APIView):
         solde_impaye = float((facture_agg['total'] or 0) - (facture_agg['total_paye'] or 0))
         taux_rec     = round(nb_soldees / nb_factures * 100) if nb_factures else None
 
-        # ── Répartition par département + comptage étudiants (1 query) ────────
-        deps = list(
-            Departement.objects.filter(**f)
-            .annotate(nb_et=Count('etudiant'))
-            .values('code_dep', 'lib_dep', 'nb_et')
-            .order_by('-nb_et')[:8]
-        )
+        # ── Répartition des élèves (1 query) ──────────────────────────────────
+        # Avant le bac : élèves inscrits dans l'année (?code_annee=, sinon l'année en cours) par
+        # niveau de classe ; la fiche élève n'a pas de filière. Supérieur : par département.
+        if type_etab_courant(request) in ('PRIMAIRE', 'SECONDAIRE'):
+            deps = [
+                {'code_dep': r['code_classe__niveau_scolaire'], 'lib_dep': r['code_classe__niveau_scolaire__lib_niveau'],
+                 'nb_et': r['nb_et']}
+                for r in Inscription.objects.filter(**f, code_annee=code_annee, code_classe__niveau_scolaire__isnull=False)
+                .values('code_classe__niveau_scolaire', 'code_classe__niveau_scolaire__lib_niveau')
+                .annotate(nb_et=Count('code_inscription')).order_by('-nb_et')[:8]
+            ]
+        else:
+            deps = list(
+                Departement.objects.filter(**f)
+                .annotate(nb_et=Count('etudiant'))
+                .values('code_dep', 'lib_dep', 'nb_et')
+                .order_by('-nb_et')[:8]
+            )
 
         # ── Séries temporelles — 8 derniers mois (2 queries) ──────────────────
         today  = date.today()

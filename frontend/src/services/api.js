@@ -4,7 +4,9 @@
  */
 import axios from 'axios';
 
-const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+// Adresse de l'API. Vide (build de démonstration, docker-compose.demo.yml) : même serveur
+// que la page, nginx transmet /api au backend. Absente : serveur Django de développement.
+export const BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000';
 
 // ── Instance principale ───────────────────────────────────────────────────────
 const api = axios.create({
@@ -32,6 +34,19 @@ export const setTokens = (access, refresh) => {
 export const clearTokens = () => {
   localStorage.removeItem('sms_access');
   localStorage.removeItem('sms_refresh');
+};
+
+// En-têtes d'authentification pour les appels faits sans axios (fetch des exports CSV) :
+// jeton et école connectée, comme l'intercepteur ci-dessous.
+export const enTetesAuth = () => {
+  const entetes = {};
+  const token = localStorage.getItem('sms_access');
+  if (token) entetes.Authorization = `Bearer ${token}`;
+  try {
+    const code = JSON.parse(localStorage.getItem('sms_etab') || 'null')?.data?.code_etab;
+    if (code) entetes['X-Etablissement-Id'] = code;
+  } catch {}
+  return entetes;
 };
 
 // ── Intercepteur REQUEST — injecte le token + l'établissement ────────────────
@@ -90,8 +105,11 @@ api.interceptors.response.use(
   async (error) => {
     const original = error.config;
 
-    // Skip if already retried or not 401
-    if (original._retry || error.response?.status !== 401) {
+    // Pas un 401, déjà retenté, ou endpoint d'authentification (un mauvais mot de passe
+    // à la connexion est une erreur à afficher, pas une session à rafraîchir).
+    const AUTH_ENDPOINTS = ['/api/auth/login/', '/api/auth/sms-login/', '/api/auth/refresh/'];
+    if (!original || original._retry || error.response?.status !== 401
+        || AUTH_ENDPOINTS.some(ep => original.url?.includes(ep))) {
       return Promise.reject(error);
     }
 
@@ -107,16 +125,18 @@ api.interceptors.response.use(
     }
 
     original._retry = true;
-    isRefreshing = true;
 
     const refreshToken = getRefreshToken();
 
     if (!refreshToken) {
       clearTokens();
-      // ← CRITIQUE : NE PAS rediriger ici, laisser le composant gérer
+      // ← CRITIQUE : NE PAS rediriger ici, laisser le composant gérer.
+      // isRefreshing n'est pas levé : sinon toutes les requêtes suivantes attendraient
+      // pour toujours un rafraîchissement qui n'a jamais lieu (connexion bloquée).
       return Promise.reject(error);
     }
 
+    isRefreshing = true;
     try {
       const res = await axios.post(`${BASE_URL}/api/auth/refresh/`, { refresh: refreshToken });
       const newAccess = res.data.access;

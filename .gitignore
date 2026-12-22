@@ -7,6 +7,7 @@
 .env
 .env.*
 !.env.example
+!.env.demo.example
 *.pem
 *.key
 secrets.json
@@ -112,3 +113,6 @@ backend/import_planning.py
 
 # Sauvegardes locales de la base (données personnelles)
 backups/
+
+# Dumps SQL à la racine (données personnelles d'élèves) : jamais dans git
+/*.sql

@@ -20,7 +20,7 @@ const noteColor = n => {
 };
 
 // Appréciations du primaire (A/ECA/NA), affichées à côté de la note /20.
-const APPRECIATION_COLOR = { A: 'badge-success', ECA: 'badge-warning', NA: 'badge-danger' };
+const APPRECIATION_COLOR = { 'A+': 'badge-primary', A: 'badge-success', ECA: 'badge-warning', NA: 'badge-danger' };
 
 function Form({ item, onClose, onSave }) {
   const { t, lang } = useApp();

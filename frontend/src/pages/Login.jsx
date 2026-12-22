@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
-import api from '../services/api';
+import api, { BASE_URL } from '../services/api';
 
-const SERVER_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+// Serveur affiché sous le formulaire (même serveur que la page en démonstration).
+const SERVER_URL = BASE_URL || window.location.origin;
 
 export default function Login() {
   const navigate = useNavigate();
@@ -72,6 +73,8 @@ export default function Login() {
 
       if (err.response?.status === 401) {
         setError(t.auth.error);
+      } else if (err.response?.status === 429) {
+        setError(t.auth.tooManyAttempts);
       } else if (err.response?.status === 500) {
         setError(t.auth.serverError);
       } else {
@@ -167,14 +170,14 @@ export default function Login() {
           )}
 
           {/* Formulaire */}
-          <form onSubmit={handleSubmit}>
+          <form onSubmit={handleSubmit} autoComplete="off">
             <div className="sms-form-group">
               <label className="sms-label">{t.auth?.login || 'Identifiant'}</label>
               <div style={{ position:'relative' }}>
                 <i className="fas fa-user" style={{ position:'absolute', left:12, top:'50%', transform:'translateY(-50%)', color:'var(--text-muted)', fontSize:13 }} />
                 <input className="sms-input" type="text" placeholder={t.auth?.login || 'Identifiant'}
                   value={form.login} onChange={e => setForm({...form, login:e.target.value})}
-                  style={{ paddingLeft:34 }} required autoComplete="username" />
+                  style={{ paddingLeft:34 }} required autoComplete="off" />
               </div>
             </div>
             
@@ -184,7 +187,7 @@ export default function Login() {
                 <i className="fas fa-lock" style={{ position:'absolute', left:12, top:'50%', transform:'translateY(-50%)', color:'var(--text-muted)', fontSize:13 }} />
                 <input className="sms-input" type="password" placeholder="••••••••"
                   value={form.password} onChange={e => setForm({...form, password:e.target.value})}
-                  style={{ paddingLeft:34 }} required autoComplete="current-password" />
+                  style={{ paddingLeft:34 }} required autoComplete="new-password" />
               </div>
             </div>
             

@@ -110,3 +110,60 @@ Les données saisies pendant les tests sont **conservées** entre les arrêts et
 ## 7. À savoir
 
 Cette configuration est faite pour le **développement et les tests**, pas pour la production : mode `DEBUG` activé, mots de passe par défaut, serveurs de développement. Ne pas l'exposer sur Internet.
+
+Pour une démonstration ouverte à des testeurs, utiliser la configuration de la partie 8.
+
+---
+
+## 8. Démonstration pour des testeurs (`docker-compose.demo.yml`)
+
+Configuration proche de la production, à installer sur **une machine que les testeurs peuvent joindre** (un serveur, ou un PC du réseau local). Les testeurs n'installent rien : ils ouvrent simplement l'adresse dans leur navigateur.
+
+**Différences avec la configuration de développement :**
+- l'application est **compilée** et servie par nginx ; l'API est sur la **même adresse** (un seul port, `8080` par défaut) ;
+- Django tourne avec `DEBUG=False`, sous gunicorn ;
+- MySQL utilise un **utilisateur dédié**, avec des mots de passe propres à la démonstration, et n'est pas accessible depuis l'extérieur ;
+- la connexion est bloquée 15 minutes après **5 mots de passe erronés** sur un identifiant, ou 20 depuis une même adresse ;
+- la base est **sauvegardée chaque jour** dans `backups/demo/` (14 jours gardés) ;
+- c'est un projet Docker séparé (`sms-demo`) : il peut tourner à côté de celui de développement sans le toucher.
+
+### 8.1 Installation (une seule fois)
+
+1. Récupérer le projet (partie 2, étape 1).
+2. Placer le dump de la base, `01-sms.sql` (transmis par Luc), dans `docker/mysql-init/`.
+3. Copier le dossier des **logos et photos** `backend/media/` (transmis par Luc, non versionné) dans le projet.
+4. Créer le fichier des secrets, puis remplacer chaque valeur :
+   ```bash
+   copy .env.demo.example .env.demo
+   ```
+   Dans `ALLOWED_HOSTS`, indiquer l'adresse par laquelle les testeurs ouvriront l'application (adresse IP du serveur ou nom de domaine, sans `http://` ni port), en plus de `localhost`.
+5. Lancer :
+   ```bash
+   docker compose -f docker-compose.demo.yml --env-file .env.demo up -d --build
+   ```
+
+Les testeurs ouvrent ensuite **http://&lt;adresse-du-serveur&gt;:8080**, par exemple <http://localhost:8080> sur la machine elle-même.
+
+### 8.2 Au quotidien
+
+Toutes les commandes commencent par `docker compose -f docker-compose.demo.yml --env-file .env.demo` :
+
+| Action | Fin de la commande |
+|---|---|
+| Démarrer / mettre à jour après un `git pull` | `up -d --build` |
+| Arrêter | `stop` |
+| Voir l'état | `ps` |
+| Voir les logs | `logs -f backend` |
+
+**Restaurer une sauvegarde** (remplace toute la base) :
+```bash
+# Windows (Invite de commandes)
+docker compose -f docker-compose.demo.yml --env-file .env.demo exec -T db sh -c "gunzip | MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql -uroot sms" < backups\demo\sms_AAAAMMJJ_HHMM.sql.gz
+# Linux (guillemets simples, sinon la variable est remplacée par le shell du serveur)
+docker compose -f docker-compose.demo.yml --env-file .env.demo exec -T db sh -c 'gunzip | MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql -uroot sms' < backups/demo/sms_AAAAMMJJ_HHMM.sql.gz
+```
+
+### 8.3 Limites
+
+- **HTTP simple** : suffisant sur un réseau local ou pour une démonstration courte. Pour une démonstration publique sur Internet, il faut un nom de domaine et HTTPS (reverse-proxy) ; voir les commentaires de `docker-compose.demo.yml`.
+- Les comptes de démonstration (mot de passe `Demo2026!`) sont connus : ne pas y mettre de vraies données d'élèves.

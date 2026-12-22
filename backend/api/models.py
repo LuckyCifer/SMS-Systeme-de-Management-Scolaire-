@@ -41,6 +41,7 @@ SERIE_CHOICES = [
 ]
 
 APPRECIATION_CHOICES = [
+    ('A+',  'Expert'),
     ('A',   'Acquis'),
     ('ECA', "En cours d'acquisition"),
     ('NA',  'Non acquis'),
@@ -255,6 +256,23 @@ class Etablissement(models.Model):
         ('GENERAL_TECHNIQUE', 'Général et technique'),
     ]
     section             = models.CharField(max_length=20, choices=SECTION_CHOICES, null=True, blank=True)
+    # Supérieur : règle de passage du LMD (voir notes.releve_lmd). Compensation : une UE est
+    # acquise à 10 de moyenne, et toutes celles d'un semestre à 10 de moyenne. Toutes les
+    # matières (ESMATA) : 10 dans chaque matière, sans compensation ; après le rattrapage,
+    # une matière sous 10 fait redoubler la classe.
+    REGLE_LMD_CHOICES = [
+        ('COMPENSATION',    'Compensation (UE et semestre à 10 de moyenne)'),
+        ('TOUTES_MATIERES', 'Au moins 10/20 dans chaque matière'),
+    ]
+    regle_lmd           = models.CharField(max_length=20, choices=REGLE_LMD_CHOICES, default='COMPENSATION')
+    # Primaire : modèle du bulletin. Carnet mensuel (modèle du GSB Dorcas : notes par mois)
+    # ou bulletin par compétences (programme réformé : sous-matières groupées par
+    # compétence, notes par séquence, voir la commande passer_competences).
+    BULLETIN_PRIMAIRE_CHOICES = [
+        ('CARNET_MENSUEL', 'Carnet de notes mensuel'),
+        ('COMPETENCES',    'Bulletin par compétences (séquences)'),
+    ]
+    bulletin_primaire   = models.CharField(max_length=20, choices=BULLETIN_PRIMAIRE_CHOICES, default='CARNET_MENSUEL')
     region             = models.CharField(max_length=20, choices=REGIONS, null=True, blank=True)
     ville               = models.CharField(max_length=100, null=True, blank=True)
     adresse             = models.CharField(max_length=200, null=True, blank=True)
@@ -1033,6 +1051,34 @@ class Qualification(models.Model):
     class Meta:
         db_table = 'qualification'
 
+class UniteEnseignement(models.Model):
+    """
+    Supérieur (LMD) : unité d'enseignement d'une classe pour un semestre (« Outils
+    mathématiques III », « Programmation III »…), qui regroupe des éléments constitutifs
+    (ECUE) : les cours de la classe qui la désignent (Cours.ue). Ses crédits sont la somme de
+    ceux de ses ECUE. Calculs (moyenne, validation, capitalisation) : api/notes.py.
+    """
+    SEMESTRE_CHOICES = [('S1', 'Semestre 1'), ('S2', 'Semestre 2')]
+    id            = models.AutoField(primary_key=True)
+    etablissement = models.ForeignKey(
+        'Etablissement', on_delete=models.CASCADE, null=True, blank=True,
+        db_column='etablissement_id', related_name='+',
+    )
+    code_classe = models.ForeignKey('Classe', on_delete=models.CASCADE, db_column='code_classe', related_name='ues')
+    semestre    = models.CharField(max_length=2, choices=SEMESTRE_CHOICES)
+    code_ue     = models.CharField(max_length=20)
+    lib_ue      = models.CharField(max_length=120)
+    ordre       = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        db_table        = 'unite_enseignement'
+        unique_together = (('code_classe', 'semestre', 'code_ue'),)
+        ordering        = ['code_classe', 'semestre', 'ordre', 'code_ue']
+
+    def __str__(self):
+        return f"{self.code_ue} — {self.lib_ue}"
+
+
 class Cours(models.Model):
     """Attribution : matière enseignée à une classe pour un semestre (supérieur) ou pour
     toute l'année (primaire / secondaire : un seul emploi du temps par classe et par année).
@@ -1069,6 +1115,10 @@ class Cours(models.Model):
         'Etablissement', on_delete=models.CASCADE, null=True, blank=True,
         db_column='etablissement_id', related_name='+',
     )
+    # Supérieur : unité d'enseignement dont ce cours est un élément constitutif (ECUE). Sans
+    # UE, le cours forme à lui seul sa propre unité.
+    ue = models.ForeignKey(UniteEnseignement, on_delete=models.SET_NULL, null=True, blank=True,
+                           db_column='ue_id', related_name='ecues')
     class Meta:
         db_table        = 'cours'
         unique_together = (('code_matiere', 'code_classe', 'semestre', 'code_annee'),)
@@ -1115,7 +1165,7 @@ class Evaluation(models.Model):
     code_matiere   = models.ForeignKey(Matiere,        on_delete=models.CASCADE,  db_column='code_matiere')
     code_classe    = models.ForeignKey(Classe,         on_delete=models.CASCADE,  db_column='code_classe')
     date_eval      = models.DateTimeField(null=True, blank=True)
-    # Primaire : la note /20 est accompagnée d'une appréciation A/ECA/NA déduite
+    # Primaire : la note /20 est accompagnée d'une appréciation A+/A/ECA/NA déduite
     # automatiquement de la note (voir save() et notes.appreciation_depuis_note).
     # Une appréciation seule, sans note, reste acceptée (saisies historiques).
     note           = models.DecimalField(

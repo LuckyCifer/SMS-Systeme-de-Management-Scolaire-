@@ -87,7 +87,7 @@ Projet SMS/
 ### 4.1 Référentiels et structure
 | Modèle | Table | Portée | Description |
 |---|---|---|---|
-| `Etablissement` | `etablissement` | — | Écoles : `type_etab` (PRIMAIRE / SECONDAIRE / SUPERIEUR), `systeme` (FRANCOPHONE / ANGLOPHONE / BILINGUE), statut, agrément, `devise` (imprimée sur les certificats et PDF), `section` (secondaire seulement : GENERAL / TECHNIQUE / GENERAL_TECHNIQUE, choisie à la création ; elle filtre les niveaux proposés pour les classes, migration 0036). Certificat de scolarité : modèle propre au primaire (bilingue selon `systeme`, `pdfService.generateCertificatScolarite`) |
+| `Etablissement` | `etablissement` | — | Écoles : `type_etab` (PRIMAIRE / SECONDAIRE / SUPERIEUR), `systeme` (FRANCOPHONE / ANGLOPHONE / BILINGUE), statut, agrément, `devise` (imprimée sur les certificats et PDF), `section` (secondaire seulement : GENERAL / TECHNIQUE / GENERAL_TECHNIQUE, choisie à la création ; elle filtre les niveaux proposés pour les classes, migration 0036), `bulletin_primaire` (primaire seulement : CARNET_MENSUEL par défaut ou COMPETENCES, migration 0045, voir §8). Certificat de scolarité : modèle propre au primaire (bilingue selon `systeme`, `pdfService.generateCertificatScolarite`) |
 | `NiveauScolaire` | `niveau_scolaire` | Commun | Niveaux nationaux (6EME_FR, 1ERE_FR, LS_EN, CM2_FR, L1_SUP…). Primaire (migration 0039) : maternelle PS/MS/GS_FR et N1/N2_EN, puis SIL, CP… CM2 et Class 1 à 6 ; codes historiques conservés (`CP1_FR` = SIL, `CP2_FR` = CP, `G1_EN` = Class 1) |
 | `Annee` | `annee` | Commun | Années scolaires (`code_annee`, ex. 2025-2026) |
 | `Periode` | `periode` | Commun par type | Trimestres / semestres ; une séquence a un `periode_parent` (son trimestre) |
@@ -112,7 +112,7 @@ Projet SMS/
 | `Pension`, `Frais` | École | Pensions (scolarité, APEE…) et frais |
 | `Tranche` | (pension) | Tranches de paiement |
 | `Inscription`, `Paiement`, `Moratoire`, `Facture` | École | Inscriptions, paiements, échéanciers, factures |
-| `Inscription.code_cycle` | (cycle de l'école) | Supérieur : cycle choisi à l'inscription (BTS, Licence, Master…, modèle `Cycle`). Il doit correspondre à la classe (classe → `Niveau` interne → cycle), sinon refus ; à défaut, il est déduit de la classe. Le formulaire ne propose que les classes du cycle (`/api/classes/?code_cycle=`). Vide au primaire et au secondaire (migration 0034) |
+| `Inscription.code_cycle` | (cycle de l'école) | Supérieur : cycle choisi à l'inscription (BTS, Licence, Master…, modèle `Cycle`). Il doit accueillir la classe (`api/cycles.py`) : celui de la classe (classe → `Niveau` interne → cycle), ou une Licence en accès direct dans les niveaux qui la précèdent (le BTS n'est pas obligatoire ; cas rare). À défaut, il est déduit de la classe ; à la réinscription, l'étudiant garde son cycle si la nouvelle classe l'accueille. Le formulaire ne propose que les classes que le cycle accueille (`/api/classes/?code_cycle=`). Pas de cycle BTS dans une université publique (`statut` PUBLIC). Vide au primaire et au secondaire (migration 0034) |
 | `FraisInscription`, `FactureDetail` | (inscription, facture) | Détails |
 | `PaiementSalaire`, `RapportFinancier` | École | Salaires, rapports financiers |
 
@@ -121,7 +121,8 @@ Projet SMS/
 |---|---|---|
 | `Cours` | École | Matière × classe × année ; `semestre` = S1/S2 au supérieur, `AN` (année entière) au primaire et au secondaire ; `credits` et `note_elim` (supérieur) |
 | `CoefficientMatiere` | École | Grille des coefficients (primaire / secondaire) : année × niveau × série × matière |
-| `Evaluation` | École | Notes /20 ; au primaire, `appreciation` (A/ECA/NA) déduite automatiquement |
+| `UniteEnseignement` | École | Supérieur : UE d'une classe pour un semestre (code, libellé, ordre) ; ses ECUE sont les cours qui la désignent (`Cours.ue`), ses crédits la somme des leurs (migration 0041). Page `/unites-enseignement` |
+| `Evaluation` | École | Notes /20 ; au primaire, `appreciation` (A+/A/ECA/NA) déduite automatiquement |
 | `FicheNotes` / `FicheNotesDetail` | École / (fiche) | Fiches de notes des enseignants |
 | `Planning`, `Seance`, `Absence` | (cours) / École / (élève) | Emploi du temps, séances, absences |
 | `PauseHoraire` | École | Pauses de l'emploi du temps (récréations, déjeuner) ; voir §8.4 |
@@ -159,7 +160,7 @@ Projet SMS/
   - années scolaires (création, modification, passage d'année) : SUPER_ADMIN seul, car elles sont communes à toutes les écoles ;
   - réinscription : SUPER_ADMIN, ADMIN, SCOLARITE (`ROLES_REINSCRIPTION`) ;
   - un ENSEIGNANT ne voit que ses propres matières, classes, fiches et séances (`scope_queryset_to_enseignant*`) ; lien compte ↔ fiche : `Enseignant.utilisateur`. Au primaire, le maître titulaire d'une classe y a toutes les matières (`classes_titulaire`, `enseigne_dans_classe`) ; désigner un titulaire lui attribue les cours de la classe sans enseignant ou tenus par l'ancien titulaire ;
-  - un ÉTUDIANT ne voit que ses propres données : lien compte ↔ fiche `Etudiant.utilisateur` (champ « Compte de connexion » de la fiche élève ; à défaut, login = matricule). Dans `SMSBaseViewSet`, `etudiant_lookup` donne le chemin vers l'élève et `interdit_etudiant` refuse les données du personnel (salaires, personnel, fiches de notes…). Un compte élève non relié ne voit rien.
+  - un ÉTUDIANT ne voit que ses propres données : lien compte ↔ fiche `Etudiant.utilisateur` (champ « Compte de connexion » de la fiche élève ; à défaut, login = matricule). Dans `SMSBaseViewSet`, `etudiant_lookup` donne le chemin vers l'élève et `interdit_etudiant` refuse les données du personnel (salaires, personnel, fiches de notes…). Un compte élève non relié ne voit rien : la page Utilisateurs relie le compte à sa fiche (champ « Fiche de l'élève », `mle_etudiant` de `UtilisateurCreateSerializer`, vérifié par `UtilisateurViewSet._fiche_eleve` : même école, une fiche par compte) et signale les comptes « Non relié ».
 - **Actions de détail** (`@action(detail=True)`) : toujours commencer par `self.get_object()`, qui applique école et périmètre. Un filtre direct sur `pk` contourne l'isolation.
 
 ---
@@ -170,6 +171,8 @@ Projet SMS/
 - `POST /api/auth/refresh/`, `/api/auth/verify/`, `/api/auth/sms-logout/` (blacklist du refresh).
 - Axios ajoute `Authorization: Bearer <access>` et `X-Etablissement-Id` (école connectée, lu dans `localStorage.sms_etab`). Sur une erreur 401, il tente un refresh, puis renvoie vers `/login`.
 - Si les erreurs 401 persistent : vider le localStorage et se reconnecter.
+- **Tentatives** : 5 échecs sur un identifiant ou 20 depuis une adresse bloquent la connexion 15 minutes (429, `SmsLoginView`). Compteurs dans le cache Django en base (`CACHES`, table `sms_cache`, créée par `docker-entrypoint.sh`).
+- **Adresse de l'API** côté frontend : `BASE_URL` de `services/api.js` (vide = même serveur que la page) ; les appels hors axios (exports) utilisent `BASE_URL` et `enTetesAuth()`.
 
 ---
 
@@ -204,14 +207,15 @@ Projet SMS/
   - enseignement technique industriel (niveaux `1AN_TECH` à `4AN_TECH` jusqu'au CAP, puis `2NDE_TECH`, `1ERE_TECH`, `TLE_TECH`, créés par la migration 0033) : spécialité du CAP au premier cycle (ELEC, ELN, MACO, IS, FC, MEB), série du bac technique au second cycle (F2, F3, F4, F5, IS, IB, MEB) ;
   - aucune série en 6ème, en 5ème ni au primaire. Dans « 6ème A », la lettre désigne un groupe, pas une série.
 - **Grille des coefficients** : page `/coefficients`. API `/api/coefficients/grille/`, `enregistrer-grille/` et `copier/` (copie d'une année sur l'autre).
-- **Primaire** : note /20, avec l'appréciation déduite (< 10 NA, < 15 ECA, ≥ 15 A) dans `Evaluation.save()` et pour les moyennes.
+- **Primaire** : note /20, avec l'appréciation déduite (< 10 NA, < 15 ECA, < 18 A, ≥ 18 A+) dans `Evaluation.save()` et pour les moyennes.
 - **Secondaire** : moyenne d'un trimestre = moyenne de ses séquences. Le bouton « Générer les séquences » de Paramétrage crée les 6 séquences.
 - **Primaire** : le carnet est mensuel ; les mois (octobre → juin, la rentrée de septembre comptée en octobre) sont des sous-périodes des trimestres (`notes.generer_mois`, bouton « Générer les mois » de Paramétrage), et la moyenne d'un trimestre est celle de ses mois. Matières du carnet : `PRF_*` (francophone) et `PRE_*` (anglophone), migration 0040 ; Melen et Biyem-Assi gardent leurs anciennes matières `PRI_*`.
+- **Primaire, bulletin par compétences** (`Etablissement.bulletin_primaire = COMPETENCES`, modèle du bulletin F.I.B.S) : notes par séquence (2 par trimestre, `notes.generer_sequences(annee, 'PRIMAIRE')`, bouton « Générer les séquences » de Paramétrage pour une telle école), sous-matières `PRC_*` (migration 0045) groupées par compétence, barème = coefficient × 10 (Problèmes /40, total du CP 330). Les trimestres du primaire ont donc deux sortes de sous-périodes : mois et séquences (nommées « Séquence N », `notes.est_sequence`) ; `/api/periodes/` ne montre à une école primaire que celles de son modèle (une école passée aux compétences garde les mois des années sans séquences, et leur bulletin reste le carnet mensuel), et les sous-périodes sans notes ne comptent pas dans la moyenne du trimestre. Mise en place : commande `passer_competences`. Dorcas est au bulletin par compétences depuis le 22/12/2026 (`seed_dorcas_trimestre1`).
 - **Délibération** : `POST /api/decisions/generer/` (`code_classe`, `code_annee`, `session`, `seuil`).
   - Pré-bac : ADMIS si la moyenne annuelle atteint le seuil, sinon REDOUBLE.
-  - Supérieur : une matière est validée à partir de 10 ; la compensation s'applique sauf si une matière est sous sa `note_elim`.
+  - Supérieur : délibération LMD par unité d'enseignement (voir 8.6).
   - Les saisies du jury sont conservées.
-- **Bulletins PDF** : `pdfService.generateBulletin(etudiant, resultat, periode, etab, contexte)`, appelé par les pages Notes, Bulletins et Mon dossier. Au secondaire, avec `contexte = { code_classe, code_periode | code_annee }`, bulletin au format officiel camerounais (`generateBulletinSecondaire`) : en-tête bilingue MINESEC, matières par groupes (selon le module) avec notes des séquences ou des trimestres, rang et moyenne de classe par matière, appréciation (`notes.appreciation_bulletin`), discipline, travail, profil de la classe (`moyenne_max`, `moyenne_min`, `taux_reussite`, calculés dans `notes.classer`) et décision du conseil. Au primaire, carnet de notes mensuel au modèle réel du GSB Dorcas (`generateBulletinPrimaire`, paysage, français ou anglais selon la classe) : une colonne par mois (octobre → juin), chaque matière notée sur son maximum « Sur » = coefficient × 10 (moyenne × Sur / 20), total, moyenne mensuelle, rang, moyenne trimestrielle (FR) ou moyenne de classe, demi-journées d'ouverture et absences (EN, `/api/etudiants/<mle>/assiduite/`) ; appréciation A / ECA / NA et visas par mois ; décision du conseil des maîtres (admis au…, redouble, exclu, groupe, appréciation générale). Le carnet se remplit jusqu'à la période choisie.
+- **Bulletins PDF** : `pdfService.generateBulletin(etudiant, resultat, periode, etab, contexte)`, appelé par les pages Notes, Bulletins et Mon dossier. Au secondaire, avec `contexte = { code_classe, code_periode | code_annee }`, bulletin au format officiel camerounais (`generateBulletinSecondaire`) : en-tête bilingue MINESEC, matières par groupes (selon le module) avec notes des séquences ou des trimestres, rang et moyenne de classe par matière, appréciation (`notes.appreciation_bulletin`), discipline, travail, profil de la classe (`moyenne_max`, `moyenne_min`, `taux_reussite`, calculés dans `notes.classer`) et décision du conseil. Au primaire, carnet de notes mensuel au modèle réel du GSB Dorcas (`generateBulletinPrimaire`, A4 portrait, les deux pages du carnet l'une sous l'autre, français ou anglais selon la classe) : une colonne par mois (octobre → juin), chaque matière notée sur son maximum « Sur » = coefficient × 10 (moyenne × Sur / 20), total, moyenne mensuelle, rang, moyenne trimestrielle (FR) ou moyenne de classe, demi-journées d'ouverture et absences (EN, `/api/etudiants/<mle>/assiduite/`) ; appréciation A / ECA / NA et visas par mois ; décision du conseil des maîtres (admis au…, redouble, exclu, groupe, appréciation générale). Le carnet se remplit jusqu'à la période choisie. École au bulletin par compétences : `generateBulletinCompetences`, modèle papier du G.S.B.D (A4 portrait, un bulletin par trimestre ; nom et logo de l'école, « Bulletin de notes <sigle> ») : sous-matières groupées par domaine (étiquettes verticales Communications, Mathématique…) et par compétence (`COMPETENCES_PRIMAIRE`) avec barème ; colonnes : les deux séquences du trimestre (note sur le barème, appréciation A+ / A / ECA / NA) puis le trimestre (note, appréciation, rang dans la matière) ; bilan annuel : les trois trimestres puis l'année ; total, moyenne, résultat, position, absences, prochaine rentrée, signatures des parents, de l'enseignant et du chef d'établissement. Toutes les écoles primaires (Dorcas, Melen, Biyem-Assi) sont à ce modèle depuis le 22/12/2026.
 
 ### 8.1 Fiches de notes (saisie des enseignants)
 - **Circuit** : BROUILLON (l'enseignant saisit) → `soumettre/` → SOUMIS → `valider/` (censeur / administration) → VALIDE, avec report immédiat des notes dans `Evaluation` (`notes.importer_fiche`). `rouvrir/` ramène la fiche en brouillon pour correction. `importer/` est un ancien alias de `valider/`.
@@ -238,10 +242,23 @@ Projet SMS/
 - **Aucun cours ne chevauche une pause**, contrôle fait par le serveur dans les deux sens : un créneau posé sur une pause est refusé (`PlanningSerializer`), et une pause posée sur un cours aussi (`PauseHoraireSerializer`, y compris la suppression de la dernière pause d'un jour). Seules les années non clôturées comptent.
 - Écriture des pauses : SUPER_ADMIN, ADMIN, SCOLARITE, CENSEUR.
 
+### 8.6 Supérieur : LMD et relevé de notes (`notes.releve_lmd`)
+Règles reprises du relevé de notes réel d'ESMATA (BTS 2) et de l'attestation du MINESUP :
+- **Calcul** : moyenne d'une UE = moyenne simple de ses ECUE ; moyenne du semestre = moyenne simple de ses UE ; moyenne annuelle = moyenne des semestres. Arrondi au centième, demi supérieur (11,885 → 11,89). Les crédits servent à valider, pas à pondérer.
+- **Validation** : règle de passage de l'école, `Etablissement.regle_lmd` (Paramètres de l'établissement, migration 0042) :
+  - `COMPENSATION` (par défaut) : une UE est acquise à 10 de moyenne si aucune ECUE n'est sous sa note éliminatoire (`Cours.note_elim`) ; quand la moyenne du semestre atteint 10, toutes ses UE notées sont acquises ;
+  - `TOUTES_MATIERES` (ESMATA, migration 0043 ; ISTA et ISLT, migration 0044) : au moins 10 dans chaque ECUE, sans compensation ; une ECUE à 10 valide ses crédits, une UE n'est acquise que si toutes ses ECUE le sont. Après le rattrapage, une matière sous 10 fait redoubler.
+  - Capitalisation : une UE acquise l'année précédente dans la même classe reste acquise.
+- **Rattrapage** : type d'évaluation « Rattrapage » (supérieur, migration 0043), dont la note remplace celle de la session normale (`TypeEvaluation.remplace`). Délibération de session RATTRAPAGE : ADMIS ou REDOUBLE. La session normale se juge toujours sans les notes de rattrapage (`notes.sans_rattrapage`), même relancée après.
+- **Grade et MGP/4** (`GRADES_LMD`) : A+ ≥ 18 (4,0), A ≥ 16 (3,7), B+ ≥ 14 (3,3), B ≥ 13 (3,0), B- ≥ 12 (2,7), C+ ≥ 11 (2,3), C ≥ 10 (2,0), C- ≥ 9 (1,7), D ≥ 8 (1,3), F. La MGP d'un semestre ou de l'année est celle du grade de sa moyenne.
+- **Décision** : ADMIS si tous les crédits de l'année sont validés, sinon AJOURNE (session normale) ou REDOUBLE (rattrapage) ; la mention est le grade de la moyenne annuelle.
+- **API** : `GET /api/evaluations/releve/?code_classe=&code_annee=[&mle_etudiant=]`. Semestre 1 et 2 = les deux périodes du supérieur de l'année, par date ; numéro du semestre dans le cycle = 2 × (niveau − 1) + 1 ou 2 (Niveau 2 → semestres 3 et 4).
+- **Relevé PDF** (`pdfService.generateReleveSuperieur`, via `generateBulletin` au supérieur) : en-tête MINESUP et école, « Cycle de … / Relevé de notes / Transcript », identité (domaine = faculté, mention = département, parcours = spécialité, niveau = cycle + année), UE et ECUE par semestre, synthèse du semestre, bilan et décision du jury.
+
 ### 8.5 Passage d'année et réinscription (`api/reinscription.py`, page `/reinscription`)
 - **Passage d'année** (Paramétrage, SUPER_ADMIN seul) : clôture l'année EN COURS et crée la suivante, pour toutes les écoles. Il ne touche pas aux élèves.
 - **Réinscription** (école par école) : `GET /api/inscriptions/reinscription/?annee_source=&annee_cible=` propose une classe d'arrivée par élève, d'après sa décision (rattrapage prioritaire) :
-  - ADMIS → classe du niveau suivant de la même filière (référentiel national avant le bac, niveaux internes au supérieur), la plus proche par sous-système, série, spécialité et groupe ;
+  - ADMIS → classe du niveau suivant de la même filière (référentiel national avant le bac, niveaux internes au supérieur), la plus proche par sous-système, série, spécialité et groupe ; au supérieur, toujours dans le même département (sinon fin de cycle) ; une classe sans sous-système est compatible avec toutes ;
   - REDOUBLE / AJOURNE → même classe ; EXCLU et fin de cycle → rien ; sans décision → classe suivante suggérée, non cochée ; déjà inscrit → ignoré.
 - `POST /api/inscriptions/reinscrire/` (`lignes`, `tarifs`) : une transaction ; crée les inscriptions (cycle déduit au supérieur) et une facture `REI-<école>-<2728>-<n°>` par élève au tarif non nul. Relançable sans doublon.
 - **Tarif** : `Frais` de type REINSCRIPTION par école × année × niveau (`niveau_scolaire` ou `code_niveau`, migration 0037). Proposé d'après l'année précédente, à défaut la pension du niveau ; modifiable chaque année. L'inscription (`mt_inscription`) et la facture gardent le montant appliqué.
@@ -283,8 +300,15 @@ docker compose stop             # arrête sans rien perdre
   - `supprimer_etablissement CODE…` : supprime une école et toutes ses données, comptes compris (`--donnees-seulement` garde la fiche de l'école) ; aperçu par défaut, `--appliquer` pour supprimer (irréversible : sauvegarder la base avant, dans `backups/`, ignoré par git) ;
   - `grille_primaire [--annee …] [--etab]` : grille des coefficients du primaire (matières du carnet, coefficient = maximum / 10, total 240) et de la maternelle ; complète sans modifier l'existant ; aperçu par défaut ;
   - `seed_dorcas` : paramétrage et données fictives du Groupe Scolaire Bilingue Dorcas (17 classes de PS à CM2 et de Nursery 1 à Class 6, 2025-2026 et 2026-2027 avec réinscription par l'assistant, appel journalier, fiches de notes, finances, CEP / FSLC blancs ; comptes `dor_*`) ; aperçu par défaut, refuse de tourner deux fois ;
+  - `completer_notes_superieur --etab CODE [--annee]` : complète les notes fictives d'une école supérieure (types d'évaluation ramenés à « Session normale », notes manquantes autour du niveau de chaque étudiant), puis session normale, rattrapage des ajournés et délibération de rattrapage ; aperçu par défaut, relançable après un changement de règle (appliquée à ESMATA, ISTA et ISLT le 03/11/2026) ;
+  - `seed_superieur [--etab ISTA|ISLT]` : données fictives LMD d'ISTA (BTS 1-2 et Licence 3, les 300 étudiants existants inscrits) et d'ISLT (Licence 1-3 en génie informatique et génie civil) : programme UE/ECUE, notes 2025-2026, rattrapage, délibérations, stages, réinscription 2026-2027 par l'assistant, emploi du temps et fiches du semestre 1, paiements, cartes, comptes `ista_ens…`, `islt_ens…` ; aperçu par défaut, refuse de tourner deux fois (appliquée le 03/11/2026) ;
+  - `preparer_lmd [--etab] [--deliberer]` : supérieur : semestres (doublons inutilisés retirés, chevauchement corrigé, semestres des années ouvertes créés), UE par module de matière, 30 crédits par semestre ; `--deliberer` relance la délibération LMD ; aperçu par défaut (appliquée sans `--deliberer` le 03/11/2026) ;
   - `preparer_primaire [--annee] [--etab]` : prépare l'année des écoles primaires (trimestres et mois, notes d'un trimestre rattachées à leur mois, niveau et sous-système des classes, titulaires déduits de l'an dernier, cours reconduits) ; aperçu par défaut, relançable (appliquée le 03/11/2026) ;
+  - `passer_competences --etab CODE [--annee]` : passe une école primaire au bulletin par compétences (modèle, séquences du primaire, grille des niveaux SIL → CM2 avec Histoire / Géographie à partir du CE1, cours des classes francophones tenus par le titulaire) ; aperçu par défaut, relançable ;
+  - `seed_dorcas_trimestre1` : Dorcas 2026-2027 : passage au bulletin par compétences, notes d'octobre devenues la séquence 1 (converties en sous-matières PRC_* dans les classes francophones), séquence 2 fictive (fiches validées, appel journalier jusqu'au 18/12) et clôture du 1er trimestre ; aperçu par défaut, refuse de tourner deux fois (appliquée le 22/12/2026, sauvegarde dans `backups/`) ;
+  - `relier_comptes_eleves` : relie les comptes ÉLÈVE non reliés à leur fiche (matricule = login, sinon nom et prénom identiques et uniques dans l'école) ; signale les autres ; aperçu par défaut ;
   - `cours_annuels` : passe les cours du primaire et du secondaire en « Année entière » et fusionne les doublons S1/S2 ou T1/T2/T3 ; aperçu par défaut (appliquée le 16/10/2026). À relancer après les anciens seeds (seed_cameroun, seed_complet…), qui créent encore des cours en S1.
+- **Démonstration pour des testeurs** : `docker-compose.demo.yml` (projet `sms-demo`, port 8080) : `DEBUG=False`, gunicorn, frontend compilé servi par nginx (`frontend/Dockerfile.demo`, `nginx.demo.conf`) avec l'API sur la même adresse, utilisateur MySQL dédié, sauvegarde quotidienne dans `backups/demo/`. Secrets dans `.env.demo` (modèle `.env.demo.example`, ignoré par git). Commande : `docker compose -f docker-compose.demo.yml --env-file .env.demo up -d --build`. Voir DOCKER.md §8.
 - Vite tourne avec `SMS_VITE_POLLING=true` (sinon les modifications faites sous Windows ne sont pas vues dans le conteneur), et son cache est dans le volume `vite_cache`.
 - Shell : Luc utilise l'Invite de commandes (cmd). Exemple de variable : `set SEED_DEMO=false`, et non `$env:…`.
 
@@ -311,9 +335,10 @@ docker compose stop             # arrête sans rien perdre
   - grilles de coefficients ;
   - génération des séquences du secondaire ;
   - primaire : titulaires et cours des classes anglophones de Melen, niveau de ses classes « Kindergarten A » et « Nursery A ».
-- [ ] Relier chaque compte ÉLÈVE à sa fiche (champ « Compte de connexion ») : aucun ne l'est au 16/10/2026, ces comptes ne voient donc rien.
+- [x] Comptes ÉLÈVE reliés à leur fiche (23/12/2026) : champ « Fiche de l'élève » de la page Utilisateurs, colonne « Élève relié » ; commande `relier_comptes_eleves` appliquée (dev et démo). Restent à relier à la main : `ista_etud` (3 élèves ABOMO Nicolas) et `Anthony` (aucun élève de ce nom à ESMATA).
 - [ ] Informer les parents des absences (non traité).
-- [ ] Préparer le déploiement : compose de production (gunicorn, build Vite statique, `collectstatic`, secrets, `DEBUG=False`).
+- [x] Démonstration pour testeurs (22/12/2026) : `docker-compose.demo.yml`, limitation des tentatives de connexion, sauvegardes quotidiennes.
+- [ ] Production réelle : nom de domaine et HTTPS, base sans données fictives, comptes élèves reliés.
 
 ---
 
@@ -335,4 +360,4 @@ docker compose stop             # arrête sans rien perdre
 
 ---
 
-*Dernière mise à jour : 16 octobre 2026 — Luc / LuckyCifer*
+*Dernière mise à jour : 22 décembre 2026 — Luc / LuckyCifer*

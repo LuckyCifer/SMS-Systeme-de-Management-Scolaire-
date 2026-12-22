@@ -50,7 +50,7 @@ export default function Bulletins() {
   // Chargements initiaux
   useEffect(() => {
     Promise.all([
-      api.get('/api/classes/?page_size=200'),
+      api.get('/api/classes/?page_size=5000'),
       api.get('/api/periodes/?page_size=200'),
       api.get('/api/etablissements/current/').catch(() => ({ data: null })),
     ]).then(([cRes, pRes, etabRes]) => {
@@ -149,9 +149,14 @@ export default function Bulletins() {
         <div>
           <h1 className="sms-page-title">
             <i className="fas fa-file-pdf" style={{ marginRight: 10, color: '#c62828' }}></i>
-            {t.pages.bulletins.title}
+            {/* Supérieur : relevés de notes LMD (pdfService.generateReleveSuperieur). */}
+            {labels.isSuperieur ? (lang === 'en' ? 'Transcripts' : 'Relevés de notes') : t.pages.bulletins.title}
           </h1>
-          <p className="sms-page-subtitle">{t.pages.bulletins.subtitle}</p>
+          <p className="sms-page-subtitle">
+            {labels.isSuperieur
+              ? (lang === 'en' ? 'PDF transcripts by class, semester or academic year' : 'Relevés de notes PDF par classe, semestre ou année académique')
+              : t.pages.bulletins.subtitle}
+          </p>
         </div>
         {students.some(s => s.resultat) && (
           <button

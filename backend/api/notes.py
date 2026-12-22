@@ -10,11 +10,21 @@ Règles par niveau :
     (CoefficientMatiere : établissement, année, niveau, série) au primaire et au
     secondaire, crédits LMD (Cours.credits) au supérieur. Une matière notée dans la
     classe mais non composée par un élève compte pour 0 (pas ignorée).
-  - Primaire : chaque note /20 est accompagnée d'une appréciation A/ECA/NA
-    (00-09 NA, 10-14 ECA, 15-20 A), appliquée aussi aux moyennes.
+  - Primaire : chaque note /20 est accompagnée d'une appréciation A+/A/ECA/NA
+    (00-09 NA, 10-14 ECA, 15-17 A, 18-20 A+), appliquée aussi aux moyennes. Les
+    trimestres ont deux sortes de sous-périodes : les mois (carnet mensuel) et les
+    séquences (bulletin par compétences) ; chaque école n'utilise que celles de son
+    modèle (Etablissement.bulletin_primaire), les autres restent sans notes et ne
+    comptent pas dans la moyenne du trimestre.
   - Secondaire : un trimestre peut contenir des séquences (Periode.periode_parent) ; la
     moyenne du trimestre est alors la moyenne de ses séquences.
-  - Supérieur : délibération LMD (validation des matières, compensation, note éliminatoire).
+  - Supérieur (LMD, modèle du relevé d'ESMATA) : les cours sont les éléments constitutifs
+    (ECUE) d'unités d'enseignement (UE). Moyenne d'une UE = moyenne de ses ECUE ; moyenne
+    du semestre = moyenne de ses UE ; moyenne annuelle = moyenne des semestres. Règle de
+    passage de l'école (Etablissement.regle_lmd) : compensation (UE acquise à 10 de moyenne
+    sans ECUE sous sa note éliminatoire, toutes les UE d'un semestre à 10 de moyenne) ou
+    « toutes les matières » (ESMATA : 10 dans chaque ECUE, sans compensation). Une UE acquise
+    reste acquise (capitalisation). Grade et MGP sur 4 : échelle GRADES_LMD (MINESUP).
 """
 from collections import Counter, defaultdict
 
@@ -25,14 +35,15 @@ from .utils import moyenne_ponderee
 
 PRE_BAC = {'PRIMAIRE', 'SECONDAIRE'}
 
-# Bornes des appréciations du primaire : < 10 → NA, < 15 → ECA, sinon A.
-SEUIL_ECA = 10
-SEUIL_A   = 15
+# Bornes des appréciations du primaire : < 10 → NA, < 15 → ECA, < 18 → A, sinon A+.
+SEUIL_ECA    = 10
+SEUIL_A      = 15
+SEUIL_A_PLUS = 18
 
 
 # ── Appréciations, mentions ───────────────────────────────────────────────────
 def appreciation_depuis_note(note):
-    """00-09/20 → NA, 10-14/20 → ECA, 15-20/20 → A (ex : 9,75 → NA ; 14,5 → ECA)."""
+    """00-09/20 → NA, 10-14/20 → ECA, 15-17/20 → A, 18-20/20 → A+ (ex : 9,75 → NA ; 17,5 → A)."""
     if note is None:
         return None
     note = float(note)
@@ -40,7 +51,9 @@ def appreciation_depuis_note(note):
         return 'NA'
     if note < SEUIL_A:
         return 'ECA'
-    return 'A'
+    if note < SEUIL_A_PLUS:
+        return 'A'
+    return 'A+'
 
 
 def mention_depuis_moyenne(moyenne):
@@ -426,10 +439,9 @@ def deliberer(evaluations, code_classe, code_annee, session='NORMALE', seuil=10)
     Crée ou met à jour la décision de fin d'année de chaque élève noté de la classe.
 
     - Primaire / secondaire : ADMIS si moyenne annuelle ≥ seuil, sinon REDOUBLE.
-    - Supérieur (LMD) : une matière est validée si sa moyenne ≥ 10 ; si la moyenne
-      générale ≥ seuil et qu'aucune matière n'est sous sa note éliminatoire, toutes les
-      matières sont validées par compensation. ADMIS si tous les crédits sont validés,
-      sinon AJOURNE (session normale) ou REDOUBLE (rattrapage).
+    - Supérieur (LMD) : crédits validés par unité d'enseignement (voir releve_lmd). ADMIS
+      si tous les crédits de l'année sont validés, sinon AJOURNE (session normale) ou
+      REDOUBLE (rattrapage) ; la mention est le grade de la moyenne annuelle.
 
     Les champs saisis par le jury (président, observations existantes) sont conservés.
     Retourne {'crees', 'mis_a_jour', 'sans_notes', 'type_etab'}.
@@ -437,6 +449,8 @@ def deliberer(evaluations, code_classe, code_annee, session='NORMALE', seuil=10)
     from .models import Classe, Decision
     classe    = Classe.objects.get(pk=code_classe)
     type_etab = type_etab_classe(code_classe)
+    if type_etab == 'SUPERIEUR':
+        return _deliberer_lmd(evaluations, classe, code_annee, session)
     resultats = calculer_resultats(evaluations, code_classe, code_annee=code_annee)
     matieres  = {m['code_matiere'] for r in resultats for m in r['matieres']}
     _, elims, _ = poids_matieres(code_classe, code_annee, matieres, type_etab)
@@ -493,21 +507,255 @@ def deliberer(evaluations, code_classe, code_annee, session='NORMALE', seuil=10)
     return {'crees': crees, 'mis_a_jour': mis_a_jour, 'sans_notes': sans_notes, 'type_etab': type_etab}
 
 
-# ── Séquences ─────────────────────────────────────────────────────────────────
-def generer_sequences(code_annee):
+# ── Supérieur : relevé de notes LMD ───────────────────────────────────────────
+# (moyenne minimale, grade, points sur 4) — échelle du MINESUP (attestations de réussite) :
+# A+ = 4,0 ; A = [3,7 ; 4,0[ ; B+ = [3,3 ; 3,7[ … D = [1,3 ; 1,7[. Les bornes sur 20 sont celles
+# des relevés d'ESMATA (12,70 → B- ; 11,07 → C+ ; 17,55 → A ; 18,00 → A+). Sous 9 (C-, D, F) :
+# bornes usuelles, absentes des documents.
+GRADES_LMD = [(18, 'A+', 4.0), (16, 'A', 3.7), (14, 'B+', 3.3), (13, 'B', 3.0), (12, 'B-', 2.7),
+              (11, 'C+', 2.3), (10, 'C', 2.0), (9, 'C-', 1.7), (8, 'D', 1.3), (0, 'F', 0.0)]
+SEUIL_UE = 10
+
+
+def grade_lmd(moyenne):
+    """(grade, points sur 4) d'une moyenne sur 20 ; (None, None) sans moyenne."""
+    if moyenne is None:
+        return None, None
+    for seuil, grade, points in GRADES_LMD:
+        if moyenne >= seuil:
+            return grade, points
+    return 'F', 0.0
+
+
+def _moyenne_simple(valeurs):
+    """Moyenne arrondie au centième supérieur à partir de 5, comme le relevé (11,885 → 11,89)."""
+    from decimal import Decimal, ROUND_HALF_UP
+    valeurs = [v for v in valeurs if v is not None]
+    if not valeurs:
+        return None
+    return float(Decimal(str(sum(valeurs) / len(valeurs))).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
+
+
+def periodes_semestres(code_annee):
+    """{'S1': période, 'S2': période} : les deux semestres du supérieur de l'année, par date."""
+    from .models import Periode
+    semestres = list(Periode.objects.filter(code_annee=code_annee, type_etab='SUPERIEUR', periode_parent__isnull=True)
+                     .exclude(type_periode='EXAMENS_OFFICIELS').order_by('date_debut')[:2])
+    return dict(zip(('S1', 'S2'), semestres))
+
+
+def rang_niveau(classe):
+    """Année d'études de la classe (Niveau 2 → 2), pour numéroter les semestres du cycle."""
+    import re
+    if classe.code_niveau_id:
+        chiffres = re.search(r'\d+', classe.code_niveau.lib_niveau or '')
+        if chiffres:
+            return int(chiffres.group())
+    return classe.niveau_scolaire.ordre if classe.niveau_scolaire_id else 1
+
+
+def _donnees_annee(evaluations, classe, code_annee):
+    """Structure des UE de l'année (semestre → UE → ECUE), moyennes par semestre, étudiants."""
+    from .models import Cours, Inscription
+    periodes = periodes_semestres(code_annee)
+    cours = (Cours.objects.filter(code_classe=classe, code_annee=code_annee)
+             .select_related('code_matiere', 'ue').order_by('semestre', 'ue__ordre', 'ue__code_ue', 'code_matiere'))
+    structure = {}
+    for c in cours:
+        # Un cours sans UE forme à lui seul son unité.
+        ue = structure.setdefault(c.semestre, {}).setdefault(c.ue_id or f'cours-{c.pk}', {
+            'ue_id': c.ue_id, 'code_ue': c.ue.code_ue if c.ue_id else c.code_matiere_id,
+            'lib_ue': c.ue.lib_ue if c.ue_id else c.code_matiere.lib_matiere, 'ecues': []})
+        ue['ecues'].append(c)
+    moyennes = {}
+    for sem, periode in periodes.items():
+        resultats = calculer_resultats(evaluations, classe.code_classe, code_periode=periode.pk)
+        moyennes[sem] = {
+            'notees': {m['code_matiere'] for r in resultats for m in r['matieres'] if m['moyenne'] is not None},
+            'eleves': {r['mle_etudiant']: {m['code_matiere']: m for m in r['matieres']} for r in resultats},
+        }
+    eleves = set(Inscription.objects.filter(code_classe=classe, code_annee=code_annee)
+                 .values_list('mle_etudiant', flat=True))
+    for sem in moyennes.values():
+        eleves |= set(sem['eleves'])
+    return structure, moyennes, periodes, eleves
+
+
+def _releves(classe, code_annee, structure, moyennes, periodes, eleves, acquises_avant):
+    fin_annee = str(code_annee).split('-')[-1]
+    rang = rang_niveau(classe)
+    # Règle de l'école (Etablissement.regle_lmd) : « toutes les matières » = 10 dans chaque
+    # ECUE, sans compensation ; sinon compensation dans l'UE et dans le semestre.
+    toutes = bool(classe.etablissement_id) and classe.etablissement.regle_lmd == 'TOUTES_MATIERES'
+    resultats = []
+    for mle in sorted(eleves):
+        semestres = []
+        for sem in ('S1', 'S2'):
+            if sem not in structure:
+                continue
+            notes = moyennes.get(sem, {'notees': set(), 'eleves': {}})
+            siennes = notes['eleves'].get(mle, {})
+            ues = []
+            for ue in structure[sem].values():
+                ecues, sous_elim = [], False
+                for c in ue['ecues']:
+                    m = siennes.get(c.code_matiere_id)
+                    if m is not None and m['dispense']:
+                        moy = None              # absence justifiée : neutralisée
+                    elif m is not None and m['moyenne'] is not None:
+                        moy = m['moyenne']
+                    else:                       # notée dans la classe, non composée : 0
+                        moy = 0.0 if c.code_matiere_id in notes['notees'] else None
+                    elim = moy is not None and c.note_elim is not None and moy < float(c.note_elim)
+                    sous_elim = sous_elim or elim
+                    ecues.append({'code_matiere': c.code_matiere_id, 'lib_matiere': c.code_matiere.lib_matiere,
+                                  'moyenne': moy, 'credits': c.credits, 'grade': grade_lmd(moy)[0],
+                                  'annee': fin_annee if moy is not None else '',
+                                  'valide': moy is not None and moy >= SEUIL_UE and not elim})
+                moy_ue = _moyenne_simple(e['moyenne'] for e in ecues)
+                acquise = (all(e['valide'] for e in ecues) if toutes
+                           else moy_ue is not None and moy_ue >= SEUIL_UE and not sous_elim)
+                ligne = {'ue_id': ue['ue_id'], 'code_ue': ue['code_ue'], 'lib_ue': ue['lib_ue'], 'ecues': ecues,
+                         'moyenne': moy_ue, 'credits': sum(e['credits'] or 0 for e in ecues),
+                         'grade': grade_lmd(moy_ue)[0], 'annee': fin_annee if moy_ue is not None else '',
+                         'acquise': bool(ecues) and acquise, 'sous_elim': sous_elim, 'capitalisee': False}
+                # Capitalisation : UE acquise l'an dernier dans la classe, non acquise cette année.
+                avant = acquises_avant.get((mle, ue['ue_id']))
+                if avant and not ligne['acquise']:
+                    ligne.update({k: avant[k] for k in ('moyenne', 'grade', 'annee', 'ecues')},
+                                 acquise=True, sous_elim=False, capitalisee=True)
+                ues.append(ligne)
+            moy_sem = _moyenne_simple(u['moyenne'] for u in ues)
+            # Compensation : moyenne du semestre ≥ 10 et aucune ECUE sous sa note éliminatoire.
+            compense = (not toutes and moy_sem is not None and moy_sem >= SEUIL_UE
+                        and not any(u['sous_elim'] for u in ues))
+            if compense:
+                for u in ues:
+                    u['acquise'] = u['acquise'] or u['moyenne'] is not None
+            # Crédits validés : ceux des UE acquises ; avec la règle « toutes les matières »,
+            # aussi ceux des ECUE à 10 d'une UE incomplète.
+            for u in ues:
+                if u['acquise']:
+                    for e in u['ecues']:
+                        e['valide'] = True
+                u['credits_valides'] = (u['credits'] if u['acquise'] else
+                                        sum(e['credits'] or 0 for e in u['ecues'] if e['valide']) if toutes else 0)
+            grade, mgp = grade_lmd(moy_sem)
+            semestres.append({
+                'semestre': sem, 'numero': 2 * (rang - 1) + (1 if sem == 'S1' else 2),
+                'code_periode': periodes[sem].pk if sem in periodes else None, 'ues': ues,
+                'moyenne': moy_sem, 'grade': grade, 'mgp': mgp, 'compense': compense,
+                'credits_total': sum(u['credits'] for u in ues),
+                'credits_valides': sum(u['credits_valides'] for u in ues),
+            })
+        moy = _moyenne_simple(s['moyenne'] for s in semestres)
+        grade, mgp = grade_lmd(moy)
+        total = sum(s['credits_total'] for s in semestres)
+        valides = sum(s['credits_valides'] for s in semestres)
+        resultats.append({
+            'mle_etudiant': mle, 'semestres': semestres, 'moyenne': moy, 'grade': grade, 'mgp': mgp,
+            'credits_total': total, 'credits_valides': valides,
+            'resultat': None if moy is None else 'ADMIS' if total and valides >= total else 'AJOURNE',
+        })
+    return resultats
+
+
+def releve_lmd(evaluations, code_classe, code_annee):
     """
-    Crée les 6 séquences du secondaire (2 par trimestre) pour une année, en partageant
-    les dates de chaque trimestre en deux moitiés. Les trimestres qui ont déjà des
-    séquences sont laissés tels quels. Retourne le nombre de séquences créées.
+    Relevé de notes LMD de chaque étudiant de la classe pour l'année : par semestre, les UE
+    et leurs ECUE (moyenne, crédits, grade, année), les crédits validés, la moyenne
+    semestrielle, son grade et sa MGP ; puis le bilan annuel, le rang et le résultat
+    (ADMIS si tous les crédits de l'année sont validés, sinon AJOURNE).
+    """
+    from .models import Annee, Classe, Etudiant
+    classe = Classe.objects.select_related('code_niveau', 'niveau_scolaire', 'etablissement').get(pk=code_classe)
+    # Capitalisation : UE acquises l'année précédente dans la même classe (redoublants).
+    precedente = (Annee.objects.filter(code_annee__lt=code_annee).order_by('-code_annee')
+                  .values_list('code_annee', flat=True).first())
+    acquises_avant = {}
+    if precedente:
+        for r in _releves(classe, precedente, *_donnees_annee(evaluations, classe, precedente), {}):
+            for sem in r['semestres']:
+                for ue in sem['ues']:
+                    if ue['ue_id'] and ue['acquise']:
+                        acquises_avant[(r['mle_etudiant'], ue['ue_id'])] = ue
+    donnees = _donnees_annee(evaluations, classe, code_annee)
+    resultats = _releves(classe, code_annee, *donnees, acquises_avant)
+    noms = {e.pk: str(e) for e in Etudiant.objects.filter(pk__in=donnees[3])}
+    for r in resultats:
+        r['nom_etudiant'] = noms.get(r['mle_etudiant'], r['mle_etudiant'])
+        r['moyenne_generale'], r['matieres'] = r['moyenne'], []
+    classer(resultats)   # rang ex-aequo, effectif, moyenne de la classe
+    for r in resultats:
+        for cle in ('matieres', 'moyenne_generale', 'appreciation_travail', 'moyenne_max', 'moyenne_min', 'taux_reussite'):
+            r.pop(cle, None)
+    return resultats
+
+
+def sans_rattrapage(evaluations):
+    """Évaluations de la session normale : sans celles d'un type qui en remplace un autre (rattrapage)."""
+    return evaluations.filter(Q(code_type_eval__isnull=True) | Q(code_type_eval__remplace__isnull=True))
+
+
+def _deliberer_lmd(evaluations, classe, code_annee, session):
+    """Délibération du supérieur à partir du relevé LMD (crédits validés par UE)."""
+    from .models import Decision
+    if session == 'NORMALE':
+        # La session normale se juge sans les notes qui en remplacent d'autres (rattrapage),
+        # même si elle est relancée après le rattrapage.
+        evaluations = sans_rattrapage(evaluations)
+    crees = mis_a_jour = sans_notes = 0
+    for r in releve_lmd(evaluations, classe.code_classe, code_annee):
+        if r['moyenne'] is None:
+            sans_notes += 1
+            continue
+        resultat = r['resultat'] if r['resultat'] == 'ADMIS' or session == 'NORMALE' else 'REDOUBLE'
+        compensee = any(u['acquise'] and (u['moyenne'] or 0) < SEUIL_UE for s in r['semestres'] for u in s['ues'])
+        champs = {
+            'code_classe': classe, 'moyenne_annuelle': r['moyenne'], 'total_credits': r['credits_total'],
+            'credits_valides': r['credits_valides'], 'resultat': resultat, 'mention': r['grade'],
+            'rang': r['rang'], 'effectif': r['effectif'], 'date_deliberation': timezone.now(),
+            'etablissement_id': classe.etablissement_id,
+        }
+        observations = 'Admis par compensation.' if resultat == 'ADMIS' and compensee else None
+        _, cree = Decision.objects.update_or_create(
+            mle_etudiant_id=r['mle_etudiant'], code_annee_id=code_annee, session=session,
+            defaults=champs, create_defaults={**champs, 'observations': observations},
+        )
+        if cree:
+            crees += 1
+        else:
+            mis_a_jour += 1
+    return {'crees': crees, 'mis_a_jour': mis_a_jour, 'sans_notes': sans_notes, 'type_etab': 'SUPERIEUR'}
+
+
+# ── Séquences ─────────────────────────────────────────────────────────────────
+PREFIXE_SEQUENCE = 'Séquence'
+
+
+def est_sequence(lib_periode):
+    """Une sous-période nommée « Séquence N » (les autres sous-périodes du primaire sont des mois)."""
+    return str(lib_periode or '').startswith(PREFIXE_SEQUENCE)
+
+
+def generer_sequences(code_annee, type_etab='SECONDAIRE'):
+    """
+    Crée les 6 séquences (2 par trimestre) du secondaire, ou du primaire pour le bulletin
+    par compétences, pour une année, en partageant les dates de chaque trimestre en deux
+    moitiés. Les trimestres qui ont déjà des séquences sont laissés tels quels (au primaire,
+    leurs mois n'empêchent pas la création). Retourne le nombre de séquences créées.
     """
     from .models import Periode
     trimestres = (Periode.objects
-                  .filter(code_annee=code_annee, type_etab='SECONDAIRE',
+                  .filter(code_annee=code_annee, type_etab=type_etab,
                           periode_parent__isnull=True, type_periode='ORDINAIRE')
                   .order_by('date_debut', 'lib_periode'))
     creees = 0
     for i, trimestre in enumerate(trimestres):
-        if trimestre.sous_periodes.exists():
+        sous = trimestre.sous_periodes.all()
+        if type_etab == 'PRIMAIRE':
+            sous = sous.filter(lib_periode__startswith=PREFIXE_SEQUENCE)
+        if sous.exists():
             continue
         milieu = None
         if trimestre.date_debut and trimestre.date_fin:
@@ -515,9 +763,9 @@ def generer_sequences(code_annee):
         bornes = [(trimestre.date_debut, milieu), (milieu, trimestre.date_fin)]
         for j, (debut, fin) in enumerate(bornes):
             Periode.objects.create(
-                lib_periode=f'Séquence {2 * i + j + 1}',
+                lib_periode=f'{PREFIXE_SEQUENCE} {2 * i + j + 1}',
                 date_debut=debut, date_fin=fin,
-                type_etab='SECONDAIRE', type_periode='ORDINAIRE',
+                type_etab=type_etab, type_periode='ORDINAIRE',
                 code_annee_id=code_annee, periode_parent=trimestre,
             )
             creees += 1
@@ -533,8 +781,8 @@ def generer_mois(code_annee):
     Primaire : crée les mois de chaque trimestre (sous-périodes, comme les séquences du
     secondaire), d'octobre à juin : le carnet de notes du primaire est mensuel et la moyenne
     d'un trimestre est celle de ses mois. Les jours de septembre de la rentrée sont rattachés
-    à octobre. Les trimestres qui ont déjà des mois sont laissés tels quels. Retourne le
-    nombre de mois créés.
+    à octobre. Les trimestres qui ont déjà des mois sont laissés tels quels (leurs séquences
+    n'empêchent pas la création). Retourne le nombre de mois créés.
     """
     import datetime
     from .models import Periode
@@ -542,7 +790,8 @@ def generer_mois(code_annee):
                                         type_periode='ORDINAIRE').order_by('date_debut')
     creees = 0
     for trimestre in trimestres:
-        if trimestre.sous_periodes.exists() or not (trimestre.date_debut and trimestre.date_fin):
+        if (trimestre.sous_periodes.exclude(lib_periode__startswith=PREFIXE_SEQUENCE).exists()
+                or not (trimestre.date_debut and trimestre.date_fin)):
             continue
         tranches, debut = [], trimestre.date_debut
         while debut <= trimestre.date_fin:

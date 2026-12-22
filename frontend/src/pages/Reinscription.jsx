@@ -14,6 +14,7 @@ import { createPortal } from 'react-dom';
 import api from '../services/api';
 import { useApp } from '../context/AppContext';
 import { useTr } from '../hooks/useTr';
+import { useEtablissement } from '../hooks/useEtablissement';
 import { LoadingState } from '../components/ApiState';
 
 const fcfa = n => `${Number(n || 0).toLocaleString('fr-FR')} FCFA`;
@@ -36,6 +37,9 @@ const RESULTATS = {
 export default function Reinscription() {
   const { t, toast, annees, anneeActive } = useApp();
   const tr = useTr();
+  // Élève(s) avant le bac, étudiant(s) au supérieur.
+  const sup = useEtablissement().typeEtab === 'SUPERIEUR';
+  const el = (pre, post) => sup ? post : pre;
   const [source, setSource] = useState('');
   const [cible,  setCible]  = useState('');
   const [data,   setData]   = useState(null);
@@ -125,7 +129,7 @@ export default function Reinscription() {
         annee_source: source, annee_cible: cible, lignes: choisies,
         tarifs: Object.fromEntries(Object.entries(tarifs).map(([k, v]) => [k, Number(v || 0)])),
       });
-      toast.success(tr(`${r.data.inscrits} élève(s) réinscrit(s), ${r.data.factures} facture(s) émise(s) pour ${fcfa(r.data.montant_total)}.`,
+      toast.success(tr(`${r.data.inscrits} ${el('élève(s)', 'étudiant(s)')} réinscrit(s), ${r.data.factures} facture(s) émise(s) pour ${fcfa(r.data.montant_total)}.`,
                        `${r.data.inscrits} student(s) re-enrolled, ${r.data.factures} invoice(s) issued for ${fcfa(r.data.montant_total)}.`));
       setConfirmer(false);
       setVersion(v => v + 1);
@@ -143,7 +147,7 @@ export default function Reinscription() {
       <div className="page-header">
         <div>
           <h1 className="page-title"><i className="fas fa-user-graduate text-green" style={{ marginRight: 10, fontSize: 22 }}></i>{tr('Réinscriptions', 'Re-enrolment')}</h1>
-          <p className="page-subtitle">{tr("Passage des élèves d'une année à la suivante, avec facturation des frais de réinscription",
+          <p className="page-subtitle">{tr(`Passage des ${el('élèves', 'étudiants')} d'une année à la suivante, avec facturation des frais de réinscription`,
                                            'Moving students from one year to the next, with re-enrolment fees invoiced')}</p>
         </div>
       </div>
@@ -204,7 +208,7 @@ export default function Reinscription() {
           {/* Bilan et validation */}
           <div className="sms-card" style={{ padding: '14px 18px', marginBottom: 16, display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
             <div style={{ fontSize: 13 }}>
-              <strong>{bilan.eleves}</strong> {tr('élève(s) à réinscrire', 'student(s) to re-enrol')} ·{' '}
+              <strong>{bilan.eleves}</strong> {tr(`${el('élève(s)', 'étudiant(s)')} à réinscrire`, 'student(s) to re-enrol')} ·{' '}
               <strong>{bilan.factures}</strong> {tr('facture(s)', 'invoice(s)')} · <strong>{fcfa(bilan.montant)}</strong>
               {bilan.surcharges.length > 0 && (
                 <div style={{ color: 'var(--warning)', fontSize: 12, marginTop: 4 }}>
@@ -218,7 +222,7 @@ export default function Reinscription() {
               <div className="sms-search" style={{ minWidth: 240 }}>
                 <i className="fas fa-search"></i>
                 <input type="text" value={recherche} onChange={e => setRecherche(e.target.value)}
-                  placeholder={tr('Rechercher un élève…', 'Search for a student…')} />
+                  placeholder={tr(`Rechercher un ${el('élève', 'étudiant')}…`, 'Search for a student…')} />
               </div>
               <button className="sms-btn sms-btn-primary sms-btn-sm" disabled={!bilan.eleves} onClick={() => setConfirmer(true)}>
                 <i className="fas fa-check"></i> {tr('Valider la réinscription', 'Confirm re-enrolment')}
@@ -229,7 +233,7 @@ export default function Reinscription() {
           {!groupes.length && (
             <div className="sms-card" style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>
               {recherche ? tr('Aucun résultat', 'No results')
-                         : tr(`Aucun élève inscrit en ${source}.`, `No student enrolled in ${source}.`)}
+                         : tr(`Aucun ${el('élève', 'étudiant')} inscrit en ${source}.`, `No student enrolled in ${source}.`)}
             </div>
           )}
 
@@ -332,7 +336,7 @@ export default function Reinscription() {
             </div>
             <div className="sms-modal-body" style={{ fontSize: 13 }}>
               <ul style={{ paddingLeft: 18, margin: 0, lineHeight: 1.8 }}>
-                <li>{tr(`${bilan.eleves} élève(s) inscrit(s) en ${cible}`, `${bilan.eleves} student(s) enrolled in ${cible}`)}</li>
+                <li>{tr(`${bilan.eleves} ${el('élève(s)', 'étudiant(s)')} inscrit(s) en ${cible}`, `${bilan.eleves} student(s) enrolled in ${cible}`)}</li>
                 <li>{tr(`${bilan.factures} facture(s) de réinscription, ${fcfa(bilan.montant)} au total`,
                         `${bilan.factures} re-enrolment invoice(s), ${fcfa(bilan.montant)} in total`)}</li>
                 <li>{tr(`Tarifs par niveau enregistrés pour ${cible}`, `Fees per level saved for ${cible}`)}</li>
