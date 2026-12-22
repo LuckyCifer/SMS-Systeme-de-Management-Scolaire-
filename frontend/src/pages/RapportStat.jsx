@@ -4,7 +4,7 @@
  *  - Assiduité : taux d'absence par classe/spécialité/filière/pôle et par période
  */
 import { useState, useCallback, useEffect } from 'react';
-import api from '../services/api';
+import api, { BASE_URL, enTetesAuth } from '../services/api';
 import { useApp } from '../context/AppContext';
 import { useApi, useMutation } from '../hooks/useApi';
 import { rapportStatService, rapportAssiduiteService } from '../services/endpoints';
@@ -322,10 +322,9 @@ export default function RapportStat() {
   const selA = selectedAssiduite ? listA.find(r => r.code_rapport_assiduite === selectedAssiduite) : listA[0];
 
   const handleExportCsv = () => {
-    const token    = localStorage.getItem('sms_access');
     const url      = isReussite ? '/api/rapports-stat/export-csv/' : '/api/rapports-assiduite/export-csv/';
     const filename = isReussite ? 'rapport_statistique.csv'        : 'rapport_assiduite.csv';
-    fetch(`http://localhost:8000${url}`, { headers: { Authorization: `Bearer ${token}` } })
+    fetch(`${BASE_URL}${url}`, { headers: enTetesAuth() })
       .then(r => r.blob())
       .then(blob => {
         const a = document.createElement('a');

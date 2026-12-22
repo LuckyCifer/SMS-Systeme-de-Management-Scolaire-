@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
-import api from '../services/api';
+import api, { BASE_URL } from '../services/api';
 
-const SERVER_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+// Serveur affiché sous le formulaire (même serveur que la page en démonstration).
+const SERVER_URL = BASE_URL || window.location.origin;
 
 export default function Login() {
   const navigate = useNavigate();
@@ -72,6 +73,8 @@ export default function Login() {
 
       if (err.response?.status === 401) {
         setError(t.auth.error);
+      } else if (err.response?.status === 429) {
+        setError(t.auth.tooManyAttempts);
       } else if (err.response?.status === 500) {
         setError(t.auth.serverError);
       } else {

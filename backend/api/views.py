@@ -232,6 +232,37 @@ class SMSBaseViewSet(viewsets.ModelViewSet):
 
 
 # ── Login SMS ─────────────────────────────────────────────────────────────────
+# ── Limitation des tentatives de connexion ───────────────────────────────────
+# Contre les essais de mots de passe en série : après ECHECS_MAX_IDENTIFIANT échecs sur
+# un même identifiant, ou ECHECS_MAX_IP depuis une même adresse, les connexions sont
+# refusées (429) pendant BLOCAGE_SECONDES. Une connexion réussie remet à zéro le compteur
+# de l'identifiant. Compteurs dans le cache Django (table partagée par tous les processus
+# du serveur, voir CACHES dans settings).
+ECHECS_MAX_IDENTIFIANT = 5
+ECHECS_MAX_IP          = 20
+BLOCAGE_SECONDES       = 15 * 60
+
+
+def _cles_connexion(request, login):
+    return f'connexion:id:{login.lower()}', f'connexion:ip:{get_client_ip(request)}'
+
+
+def _connexion_bloquee(request, login):
+    from django.core.cache import cache
+    cle_id, cle_ip = _cles_connexion(request, login)
+    return cache.get(cle_id, 0) >= ECHECS_MAX_IDENTIFIANT or cache.get(cle_ip, 0) >= ECHECS_MAX_IP
+
+
+def _noter_echec(request, login):
+    from django.core.cache import cache
+    for cle in _cles_connexion(request, login):
+        if not cache.add(cle, 1, BLOCAGE_SECONDES):
+            try:
+                cache.incr(cle)
+            except ValueError:          # expirée entre-temps
+                cache.set(cle, 1, BLOCAGE_SECONDES)
+
+
 @extend_schema(
     request=inline_serializer('SmsLoginRequest', {
         'login':    serializers.CharField(),
@@ -260,9 +291,18 @@ class SmsLoginView(APIView):
         if not login or not password:
             return Response({'detail': 'Identifiant et mot de passe requis.'},
                             status=status.HTTP_400_BAD_REQUEST)
+        if _connexion_bloquee(request, login):
+            AuditLog.objects.create(
+                utilisateur=login, action='LOGIN_FAILED', modele='Utilisateur',
+                objet_id=login, detail='Trop de tentatives : connexion bloquée',
+                ip_address=get_client_ip(request))
+            return Response({'detail': 'Trop de tentatives de connexion. Réessayez dans 15 minutes.',
+                             'code': 'TROP_DE_TENTATIVES'},
+                            status=status.HTTP_429_TOO_MANY_REQUESTS)
         try:
             user_sms = Utilisateur.objects.select_related('etablissement').get(login=login)
         except Utilisateur.DoesNotExist:
+            _noter_echec(request, login)
             AuditLog.objects.create(
                 utilisateur=login, action='LOGIN_FAILED', modele='Utilisateur',
                 objet_id=login, detail='Utilisateur inexistant',
@@ -273,12 +313,15 @@ class SmsLoginView(APIView):
         passwd_ok = check_password(password, user_sms.passwd or '')
 
         if not passwd_ok:
+            _noter_echec(request, login)
             AuditLog.objects.create(
                 utilisateur=login, action='LOGIN_FAILED', modele='Utilisateur',
                 objet_id=login, detail='Mot de passe incorrect',
                 ip_address=get_client_ip(request), etablissement_id=user_sms.etablissement_id)
             return Response({'detail': 'Identifiant ou mot de passe incorrect.'},
                             status=status.HTTP_401_UNAUTHORIZED)
+        from django.core.cache import cache
+        cache.delete(_cles_connexion(request, login)[0])
 
         django_user, _ = User.objects.get_or_create(
             username=login,

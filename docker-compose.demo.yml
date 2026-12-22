@@ -1,0 +1,108 @@
+# ── SMS — démonstration pour les testeurs ─────────────────────────────────────
+# Configuration proche de la production, distincte du développement (docker-compose.yml) :
+#   - backend Django avec DEBUG=False, servi par gunicorn ;
+#   - frontend compilé, servi par nginx avec l'API sur la même adresse ;
+#   - MySQL avec un utilisateur dédié, sans port ouvert vers l'extérieur ;
+#   - sauvegarde quotidienne de la base dans backups/demo/ (14 jours gardés).
+#
+# Lancement (voir DOCKER.md, partie « Démonstration ») :
+#   copy .env.demo.example .env.demo      puis remplir les secrets
+#   docker compose -f docker-compose.demo.yml --env-file .env.demo up -d --build
+#
+# Projet Docker séparé (« sms-demo ») : ses conteneurs et sa base ne touchent pas à ceux
+# du développement, et les deux peuvent tourner en même temps.
+name: sms-demo
+
+services:
+  db:
+    image: mysql:8.0
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: sms
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?à définir dans .env.demo}
+      MYSQL_USER: sms
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?à définir dans .env.demo}
+    volumes:
+      - db_data:/var/lib/mysql
+      # Dump importé au premier démarrage seulement (volume vide).
+      - ./docker/mysql-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 300s
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DEBUG: "False"
+      SECRET_KEY: ${SECRET_KEY:?à définir dans .env.demo}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
+      DB_NAME: sms
+      DB_USER: sms
+      DB_PASSWORD: ${MYSQL_PASSWORD}
+      DB_HOST: db
+      DB_PORT: 3306
+      # Démonstration en HTTP simple : pas de redirection HTTPS ni de HSTS. Avec un nom de
+      # domaine et HTTPS (reverse-proxy), passer SECURE_SSL_REDIRECT à True,
+      # SECURE_HSTS_SECONDS à 31536000 et BEHIND_HTTPS_PROXY à True.
+      SECURE_SSL_REDIRECT: ${SECURE_SSL_REDIRECT:-False}
+      SECURE_HSTS_SECONDS: ${SECURE_HSTS_SECONDS:-0}
+      BEHIND_HTTPS_PROXY: ${BEHIND_HTTPS_PROXY:-False}
+      SEED_DEMO: "false"
+    volumes:
+      # Logos et photos (non versionnés) : le dossier backend/media de la machine.
+      - ./backend/media:/app/media
+    command: >
+      gunicorn sms_backend.wsgi:application
+      --bind 0.0.0.0:8000 --workers 3 --timeout 120
+      --access-logfile - --error-logfile -
+
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.demo
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+    volumes:
+      - ./backend/media:/media:ro
+
+  sauvegarde:
+    image: mysql:8.0
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      MYSQL_PWD: ${MYSQL_ROOT_PASSWORD}
+    volumes:
+      - ./backups/demo:/backups
+    # Une sauvegarde compressée au démarrage puis toutes les 24 h ; celles de plus de
+    # 14 jours sont supprimées.
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -o pipefail   # un échec de mysqldump fait échouer toute la sauvegarde
+        while true; do
+          f=/backups/sms_$$(date +%Y%m%d_%H%M).sql.gz
+          if mysqldump -h db -uroot --single-transaction --routines --triggers --no-tablespaces sms | gzip > "$$f"; then
+            echo "Sauvegarde : $$f"
+          else
+            echo "Échec de la sauvegarde"
+          fi
+          find /backups -name "sms_*.sql.gz" -mtime +14 -delete
+          sleep 86400
+        done
+
+volumes:
+  db_data:

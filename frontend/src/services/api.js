@@ -4,7 +4,9 @@
  */
 import axios from 'axios';
 
-const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+// Adresse de l'API. Vide (build de démonstration, docker-compose.demo.yml) : même serveur
+// que la page, nginx transmet /api au backend. Absente : serveur Django de développement.
+export const BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000';
 
 // ── Instance principale ───────────────────────────────────────────────────────
 const api = axios.create({
@@ -32,6 +34,19 @@ export const setTokens = (access, refresh) => {
 export const clearTokens = () => {
   localStorage.removeItem('sms_access');
   localStorage.removeItem('sms_refresh');
+};
+
+// En-têtes d'authentification pour les appels faits sans axios (fetch des exports CSV) :
+// jeton et école connectée, comme l'intercepteur ci-dessous.
+export const enTetesAuth = () => {
+  const entetes = {};
+  const token = localStorage.getItem('sms_access');
+  if (token) entetes.Authorization = `Bearer ${token}`;
+  try {
+    const code = JSON.parse(localStorage.getItem('sms_etab') || 'null')?.data?.code_etab;
+    if (code) entetes['X-Etablissement-Id'] = code;
+  } catch {}
+  return entetes;
 };
 
 // ── Intercepteur REQUEST — injecte le token + l'établissement ────────────────

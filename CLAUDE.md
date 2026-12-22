@@ -171,6 +171,8 @@ Projet SMS/
 - `POST /api/auth/refresh/`, `/api/auth/verify/`, `/api/auth/sms-logout/` (blacklist du refresh).
 - Axios ajoute `Authorization: Bearer <access>` et `X-Etablissement-Id` (école connectée, lu dans `localStorage.sms_etab`). Sur une erreur 401, il tente un refresh, puis renvoie vers `/login`.
 - Si les erreurs 401 persistent : vider le localStorage et se reconnecter.
+- **Tentatives** : 5 échecs sur un identifiant ou 20 depuis une adresse bloquent la connexion 15 minutes (429, `SmsLoginView`). Compteurs dans le cache Django en base (`CACHES`, table `sms_cache`, créée par `docker-entrypoint.sh`).
+- **Adresse de l'API** côté frontend : `BASE_URL` de `services/api.js` (vide = même serveur que la page) ; les appels hors axios (exports) utilisent `BASE_URL` et `enTetesAuth()`.
 
 ---
 
@@ -305,6 +307,7 @@ docker compose stop             # arrête sans rien perdre
   - `passer_competences --etab CODE [--annee]` : passe une école primaire au bulletin par compétences (modèle, séquences du primaire, grille des niveaux SIL → CM2 avec Histoire / Géographie à partir du CE1, cours des classes francophones tenus par le titulaire) ; aperçu par défaut, relançable ;
   - `seed_dorcas_trimestre1` : Dorcas 2026-2027 : passage au bulletin par compétences, notes d'octobre devenues la séquence 1 (converties en sous-matières PRC_* dans les classes francophones), séquence 2 fictive (fiches validées, appel journalier jusqu'au 18/12) et clôture du 1er trimestre ; aperçu par défaut, refuse de tourner deux fois (appliquée le 22/12/2026, sauvegarde dans `backups/`) ;
   - `cours_annuels` : passe les cours du primaire et du secondaire en « Année entière » et fusionne les doublons S1/S2 ou T1/T2/T3 ; aperçu par défaut (appliquée le 16/10/2026). À relancer après les anciens seeds (seed_cameroun, seed_complet…), qui créent encore des cours en S1.
+- **Démonstration pour des testeurs** : `docker-compose.demo.yml` (projet `sms-demo`, port 8080) : `DEBUG=False`, gunicorn, frontend compilé servi par nginx (`frontend/Dockerfile.demo`, `nginx.demo.conf`) avec l'API sur la même adresse, utilisateur MySQL dédié, sauvegarde quotidienne dans `backups/demo/`. Secrets dans `.env.demo` (modèle `.env.demo.example`, ignoré par git). Commande : `docker compose -f docker-compose.demo.yml --env-file .env.demo up -d --build`. Voir DOCKER.md §8.
 - Vite tourne avec `SMS_VITE_POLLING=true` (sinon les modifications faites sous Windows ne sont pas vues dans le conteneur), et son cache est dans le volume `vite_cache`.
 - Shell : Luc utilise l'Invite de commandes (cmd). Exemple de variable : `set SEED_DEMO=false`, et non `$env:…`.
 
@@ -333,7 +336,8 @@ docker compose stop             # arrête sans rien perdre
   - primaire : titulaires et cours des classes anglophones de Melen, niveau de ses classes « Kindergarten A » et « Nursery A ».
 - [ ] Relier chaque compte ÉLÈVE à sa fiche (champ « Compte de connexion ») : aucun ne l'est au 16/10/2026, ces comptes ne voient donc rien.
 - [ ] Informer les parents des absences (non traité).
-- [ ] Préparer le déploiement : compose de production (gunicorn, build Vite statique, `collectstatic`, secrets, `DEBUG=False`).
+- [x] Démonstration pour testeurs (22/12/2026) : `docker-compose.demo.yml`, limitation des tentatives de connexion, sauvegardes quotidiennes.
+- [ ] Production réelle : nom de domaine et HTTPS, base sans données fictives, comptes élèves reliés.
 
 ---
 

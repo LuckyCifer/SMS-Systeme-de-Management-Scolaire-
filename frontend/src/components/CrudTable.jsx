@@ -16,6 +16,7 @@ import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import SearchableSelect from './SearchableSelect';
 import EmptyState from './EmptyState';
+import { BASE_URL, enTetesAuth } from '../services/api';
 
 // Recherche insensible à la casse et aux accents (« eleve » trouve « Élève »).
 const sansAccents = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -258,10 +259,9 @@ export function CrudTable({
 
   const handleExportCsv = async () => {
     if (!exportCsvUrl) return;
-    const token = localStorage.getItem('sms_access');
-    const url   = `http://localhost:8000${exportCsvUrl}`;
+    const url   = `${BASE_URL}${exportCsvUrl}`;
     try {
-      const r = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+      const r = await fetch(url, { headers: enTetesAuth() });
       if (!r.ok) { toast.error(t.toast.error); return; }
       const disp  = r.headers.get('Content-Disposition') || '';
       const match = disp.match(/filename="?([^";\n]+)"?/);
